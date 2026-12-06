@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release tag
+        shell: bash
+        run: |
+          version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          test "$GITHUB_REF_NAME" = "v$version"
+
+  build-windows:
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install WiX
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 6.0.2
+          $wixPath = Join-Path $env:USERPROFILE '.dotnet\tools'
+          $env:PATH = "$wixPath;$env:PATH"
+          Add-Content -Path $env:GITHUB_PATH -Value $wixPath
+          wix extension add WixToolset.UI.wixext/6.0.2
+      - name: Build Windows packages
+        shell: pwsh
+        run: .\installer\build.ps1 -Unsigned
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/Hx6Zip-Setup-*-x64.msi
+            dist/Hx6Zip-Portable-*-x64.zip
+          if-no-files-found: error
+
+  build-macos:
+    needs: validate
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build macOS packages
+        run: bash installer/macos/package-local.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/macos/*.pkg
+          if-no-files-found: error
+
+  build-linux:
+    needs: validate
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            file \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libwayland-dev \
+            libvulkan-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxcb-cursor-dev \
+            libxcb-icccm4-dev \
+            libxcb-image0-dev \
+            libxcb-keysyms1-dev \
+            libxcb-randr0-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-util-dev \
+            libxcb-xfixes0-dev \
+            libxcb-xinput-dev \
+            libxcb-xkb-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            pkg-config
+      - name: Install AppImage tools
+        shell: bash
+        run: |
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fsSL \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+            -o "$RUNNER_TEMP/linuxdeploy.AppImage"
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fsSL \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
+            -o "$RUNNER_TEMP/appimagetool.AppImage"
+          chmod +x "$RUNNER_TEMP/linuxdeploy.AppImage" "$RUNNER_TEMP/appimagetool.AppImage"
+          for tool in linuxdeploy appimagetool; do
+            app="$RUNNER_TEMP/$tool.AppImage"
+            printf '#!/bin/sh\nexec "%s" --appimage-extract-and-run "$@"\n' "$app" \
+              > "$RUNNER_TEMP/$tool"
+            chmod +x "$RUNNER_TEMP/$tool"
+          done
+      - name: Build Linux AppImage
+        run: |
+          LINUXDEPLOY="$RUNNER_TEMP/linuxdeploy" \
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" \
+          bash installer/linux/build-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/linux/*.AppImage
+          if-no-files-found: error
+
+  publish:
+    needs:
+      - build-windows
+      - build-macos
+      - build-linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*/* --repo "$GITHUB_REPOSITORY" --title "Hx6Zip ${GITHUB_REF_NAME#v}" --generate-notes

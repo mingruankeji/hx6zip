@@ -2,7 +2,7 @@
 
 **中文** | [English](#english)
 
-Hx6Zip 是一款面向开发者的跨平台开源桌面压缩软件，支持 Windows、macOS 和 Linux。核心压缩与解压逻辑使用 Rust 实现，界面基于 GPUI Kit；无需安装 7-Zip，也不依赖 7-Zip 动态库或外部 `7z.exe`。各平台的集成和验证进度不同：macOS 仍在开发中，Linux 尚未在本次测试中验证。
+Hx6Zip 是一款面向开发者的跨平台开源桌面压缩软件，支持 Windows、macOS 和 Linux。核心压缩与解压逻辑使用 Rust 实现，界面基于 GPUI Kit；无需安装 7-Zip，也不依赖 7-Zip 动态库或外部 `7z.exe`。现已提供 macOS 通用安装包和 Linux x86_64 AppImage；Linux 尚未在 deepin、银河麒麟等系统上完成实机验证。
 
 Hx6Zip 为代码仓库和项目目录提供快速归档方式：可排除缓存、前端依赖、版本控制目录及占用中的文件；从压缩包拖出文件时，优先直接解压到目标位置，减少临时文件和重复复制。性能取决于压缩格式、文件特征和硬件，不同场景的表现会有差异。
 
@@ -25,12 +25,14 @@ Drag 23.6 GB from an archive containing 30.6 GB of original files in 1 minute 13
 
 从 [GitHub Releases](https://github.com/mingruankeji/hx6zip/releases) 下载：
 
-- [Windows x64 安装版（MSI）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.2/Hx6Zip-Setup-0.1.2-x64.msi)
-- [Windows x64 便携版（ZIP）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.2/Hx6Zip-Portable-0.1.2-x64.zip)
+- [Windows x64 安装版（MSI）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-Setup-0.1.3-x64.msi)
+- [Windows x64 便携版（ZIP）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-Portable-0.1.3-x64.zip)
+- [macOS 通用安装包（PKG）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-0.1.3-macos-local.pkg)
+- [Linux x86_64（AppImage）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-0.1.3-x86_64.AppImage)
 
-macOS 可按下方说明从源码构建本地安装包；Linux 尚未提供经过验证的安装包。
+macOS 安装包使用临时（ad-hoc）签名且未进行 Apple 公证，首次打开时系统可能显示安全提示。Linux AppImage 尚未在 deepin、银河麒麟等发行版上完成实机验证。
 
-安装版可集成资源管理器右键菜单。当前安装包使用开发证书，Windows 可能提示“未知发布者”或请求管理员权限以信任证书；请仅安装你信任的软件。便携版不注册系统菜单。
+Windows 安装版可集成资源管理器传统右键菜单；本次发布的 MSI 未签名，Windows 可能提示“未知发布者”。Windows 11 新版右键菜单集成需要签名，本次安装包不包含该集成。便携版不注册系统菜单。
 
 Windows 右键菜单根据系统显示语言使用简体中文或英文，与应用内保存的语言设置分别生效。
 
@@ -212,9 +214,26 @@ wix extension add WixToolset.UI.wixext/6.0.2
 .\installer\build.ps1
 ```
 
-### macOS（开发中）
+### Linux（AppImage，x86_64）
 
-macOS 支持尚未完成。已在 Apple Silicon Mac 上初步验证构建及 ZIP 拖出；ZIP、7z、TAR，以及 TAR+GZIP/BZIP2/XZ/LZIP 已与系统 bsdtar 进行双向互通测试，ZIP 和 7z 也通过了官方 7-Zip 26.06 的互通测试。加密 ZIP 已验证读取、编辑和错误密码处理。自动测试还覆盖普通、固实及加密 RAR5 样本，以及 macOS 生成的 ISO/Joliet 样本、中文路径和符号链接跳过；其他格式和场景仍需测试。
+需要 Linux x86_64 构建环境、Rust 1.93 或更高版本，以及 GPUI Kit 所需的 X11/Wayland、字体和 Vulkan 开发库（包括 `libxkbcommon-x11-dev`）。打包还需要 `linuxdeploy` 和 `appimagetool`，且二者均须在 `PATH` 中。可在较旧的受支持发行版上构建，以提高对较新 glibc 系统的兼容性；glibc 本身及图形驱动不会由 AppImage 捆绑。
+
+```sh
+bash installer/linux/build-appimage.sh
+```
+
+输出为 `dist/linux/Hx6Zip-<版本>-x86_64.AppImage`。运行前按需添加执行权限：
+
+```sh
+chmod +x dist/linux/Hx6Zip-*-x86_64.AppImage
+./dist/linux/Hx6Zip-*-x86_64.AppImage
+```
+
+打包会包含桌面启动器、图标和归档 MIME 类型声明；要从文件管理器“打开方式”启动，仍需桌面环境/AppImage 集成器注册该 AppImage。运行时需要兼容的 X11 或 Wayland 会话、Vulkan/图形驱动、`xdg-desktop-portal` 服务，以及 AppImage 运行所需的 FUSE 2（缺少 FUSE 时可尝试 `--appimage-extract-and-run`）。AppImage 不会自动保证所有发行版、架构或桌面环境兼容；deepin、银河麒麟等系统需按具体版本、glibc 版本、桌面会话和硬件验证。目前仅提供 x86_64 打包脚本，ARM64 尚未支持。
+
+### macOS（已完成开发）
+
+macOS 版本开发已完成，可构建双架构应用和本地安装包。已在 Apple Silicon Mac 上验证构建及 ZIP 拖出；ZIP、7z、TAR，以及 TAR+GZIP/BZIP2/XZ/LZIP 已与系统 bsdtar 进行双向互通测试，ZIP 和 7z 也通过了官方 7-Zip 26.06 的互通测试。加密 ZIP 已验证读取、编辑和错误密码处理。自动测试还覆盖普通、固实及加密 RAR5 样本，以及 macOS 生成的 ISO/Joliet 样本、中文路径和符号链接跳过；未列出的格式和场景仍需单独验证。
 
 本开源项目的 macOS 构建不使用 Apple 开发者证书签名，也不进行 Apple 公证。应用使用的是不代表开发者身份的临时（ad-hoc）签名；安装包和卸载包均未签名，macOS 可能阻止打开。
 
@@ -285,7 +304,7 @@ cargo test --release --bin hx6zip compare_zip_promise_concurrency -- --ignored -
 
 ## English
 
-Hx6Zip is an open-source, cross-platform desktop archive manager for developers, supporting Windows, macOS, and Linux. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. Platform integration and testing vary: macOS is still in development, and Linux has not been verified in this round of testing. See the [workflow demos](#demos).
+Hx6Zip is an open-source, cross-platform desktop archive manager for developers, supporting Windows, macOS, and Linux. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. Universal macOS and x86_64 Linux AppImage installers are available; Linux has not yet been tested on deepin, Kylin, or other desktop distributions. See the [workflow demos](#demos).
 
 Hx6Zip is designed for everyday project archives: optionally skip caches, frontend dependencies, version-control directories, and files locked by other processes. When dragging entries out of an archive, Hx6Zip can extract them directly to the target, reducing temporary-file and copy overhead. Actual performance varies with archive format, data, and hardware.
 
@@ -293,12 +312,14 @@ Hx6Zip is designed for everyday project archives: optionally skip caches, fronte
 
 Get the Windows x64 builds from [GitHub Releases](https://github.com/mingruankeji/hx6zip/releases):
 
-- [Installer (MSI)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.2/Hx6Zip-Setup-0.1.2-x64.msi)
-- [Portable version (ZIP)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.2/Hx6Zip-Portable-0.1.2-x64.zip)
+- [Windows x64 installer (MSI)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-Setup-0.1.3-x64.msi)
+- [Windows x64 portable version (ZIP)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-Portable-0.1.3-x64.zip)
+- [Universal macOS installer (PKG)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-0.1.3-macos-local.pkg)
+- [Linux x86_64 (AppImage)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-0.1.3-x86_64.AppImage)
 
-On macOS, follow the instructions below to build a local installer from source. No verified Linux installer is currently provided.
+The macOS installer uses an ad-hoc signature and is not notarized by Apple, so macOS may display a security warning on first launch. The Linux AppImage has not yet been tested on deepin, Kylin, or other distributions.
 
-The installer integrates with Explorer. The current MSI uses a development certificate, so Windows may show an unknown-publisher warning or request administrator approval to trust the certificate. Install only software you trust. The portable version does not register system context menus.
+The Windows installer integrates with the traditional Explorer context menu. This release's MSI is unsigned, so Windows may display an unknown-publisher warning. Windows 11's modern context-menu integration requires signing and is not included. The portable version does not register system context menus.
 
 Windows context menus use Simplified Chinese or English according to the system display language, independently of the saved in-app language setting.
 
@@ -416,9 +437,26 @@ wix extension add WixToolset.UI.wixext/6.0.2
 .\installer\build.ps1
 ```
 
-### macOS (work in progress)
+### Linux (AppImage, x86_64)
 
-macOS support is incomplete. Building and ZIP drag-out have been tested preliminarily on an Apple Silicon Mac, and ZIP, 7z, and TAR have been tested for interoperability in both directions with the system bsdtar. ZIP and 7z have also passed interoperability tests with official 7-Zip 26.06. Encrypted ZIP reading, editing, and incorrect-password handling have been tested. Automated tests cover normal, solid, and encrypted RAR5 samples, as well as macOS-generated ISO/Joliet samples, including Chinese paths and skipped symbolic links; other formats and scenarios still need testing.
+Build on Linux x86_64 with Rust 1.93 or later and the X11/Wayland, font, and Vulkan development libraries required by GPUI Kit (including `libxkbcommon-x11-dev`). Packaging also requires `linuxdeploy` and `appimagetool` on `PATH`. Building on an older supported distribution can improve compatibility with newer glibc systems; glibc and graphics drivers are not bundled in the AppImage.
+
+```sh
+bash installer/linux/build-appimage.sh
+```
+
+The output is `dist/linux/Hx6Zip-<version>-x86_64.AppImage`. Add execute permission if needed, then run it:
+
+```sh
+chmod +x dist/linux/Hx6Zip-*-x86_64.AppImage
+./dist/linux/Hx6Zip-*-x86_64.AppImage
+```
+
+The package includes a desktop launcher, icon, and archive MIME declarations. Opening archives from a file manager requires the desktop environment or an AppImage integration tool to register the AppImage. Runtime requires a compatible X11 or Wayland session, Vulkan/graphics drivers, the `xdg-desktop-portal` service for system file and message dialogs, and FUSE 2 for AppImage execution (or use `--appimage-extract-and-run` when FUSE is unavailable). AppImage does not guarantee compatibility with every distribution, architecture, or desktop environment; deepin, Kylin, and other distributions need testing against their specific release, glibc, desktop session, and hardware. The current packaging script supports x86_64 only; ARM64 is not yet supported.
+
+### macOS (development complete)
+
+macOS development is complete, and a universal app and local installer can be built. Building and ZIP drag-out have been tested on an Apple Silicon Mac, and ZIP, 7z, and TAR have been tested for interoperability in both directions with the system bsdtar. ZIP and 7z have also passed interoperability tests with official 7-Zip 26.06. Encrypted ZIP reading, editing, and incorrect-password handling have been tested. Automated tests cover normal, solid, and encrypted RAR5 samples, as well as macOS-generated ISO/Joliet samples, including Chinese paths and skipped symbolic links; formats and scenarios not listed here still need separate verification.
 
 This open-source project's macOS builds are not signed with an Apple developer certificate and are not notarized. The app uses an ad-hoc signature, which does not establish a developer identity; the installer and uninstaller packages are unsigned and may be blocked by macOS.
 

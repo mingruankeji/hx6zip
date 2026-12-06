@@ -29,12 +29,19 @@ fn path_units(path: &Path) -> Vec<native::WCHAR> {
     path.as_os_str().encode_wide().collect()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "netbsd")))]
 fn path_units(path: &Path) -> Vec<native::WCHAR> {
     path.to_string_lossy()
         .chars()
         .map(|value| value as _)
         .collect()
+}
+
+#[cfg(any(target_os = "linux", target_os = "netbsd"))]
+fn path_c_string(path: &Path) -> Result<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+
+    std::ffi::CString::new(path.as_os_str().as_bytes()).context("RAR 路径包含空字符")
 }
 
 #[cfg(windows)]
@@ -183,9 +190,15 @@ impl<'a> Reader<'a> {
     ) -> Result<Self> {
         control.check_cancelled()?;
         let lock = RAR_LOCK.lock().map_err(|_| anyhow!("RAR 解码器状态异常"))?;
+        #[cfg(any(target_os = "linux", target_os = "netbsd"))]
+        let path = path_c_string(path)?;
+        #[cfg(not(any(target_os = "linux", target_os = "netbsd")))]
         let mut path = path_units(path);
-        ensure!(!path.contains(&0), "RAR 路径包含空字符");
-        path.push(0);
+        #[cfg(not(any(target_os = "linux", target_os = "netbsd")))]
+        {
+            ensure!(!path.contains(&0), "RAR 路径包含空字符");
+            path.push(0);
+        }
         let password = password.filter(|value| !value.is_empty()).map(text_units);
         ensure!(
             password.as_ref().is_none_or(|value| !value.contains(&0)),
@@ -371,4 +384,18 @@ pub(super) fn inspect(
         reader.skip()?;
     }
     Ok(entries)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn rar_archive_path_preserves_native_bytes() {
+    use std::{
+        ffi::OsString,
+        os::unix::ffi::{OsStrExt, OsStringExt},
+    };
+
+    let path = OsString::from_vec(b"/tmp/\xe8\xb5\x84\xe6\x96\x99\xff.rar".to_vec());
+    let path = Path::new(&path);
+    let encoded = path_c_string(path).unwrap();
+    assert_eq!(encoded.as_bytes(), path.as_os_str().as_bytes());
 }

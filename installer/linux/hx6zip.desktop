@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Hx6Zip
+Comment=Archive manager for developers
+Exec=AppRun %f
+Icon=hx6zip
+Terminal=false
+Categories=Utility;Archiving;
+MimeType=application/zip;application/x-7z-compressed;application/vnd.rar;application/x-rar;application/vnd.ms-cab-compressed;application/x-iso9660-image;application/x-tar;application/gzip;application/x-bzip2;application/x-xz;application/zstd;application/x-lzip;application/x-cpio;application/x-lzma;
+StartupWMClass=hx6zip.desktop

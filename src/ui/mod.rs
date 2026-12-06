@@ -85,6 +85,7 @@ enum JobOutput {
         entries: Option<hx6zip::archive::ExportedEntries>,
         open: bool,
     },
+    #[cfg(any(windows, target_os = "macos", test))]
     Dragged {
         entries: Option<hx6zip::archive::ExportedEntries>,
         dropped: bool,
@@ -1339,12 +1340,14 @@ impl AppView {
                         | JobOutput::Updated(..)
                         | JobOutput::CommandArchiveUpdated(..)
                         | JobOutput::Exported { .. }
-                        | JobOutput::Dragged { dropped: true, .. }
                         | JobOutput::FileProcessed(_)
                         | JobOutput::AutoCreated(_)
                         | JobOutput::SeparatelyCreated(_)
                         | JobOutput::Extracted { .. })
                 );
+                #[cfg(any(windows, target_os = "macos", test))]
+                let completed = completed
+                    || matches!(&result, Ok(JobOutput::Dragged { dropped: true, .. }));
                 let cancelled = result.as_ref().err().is_some_and(|error| {
                     error.downcast_ref::<Cancelled>().is_some()
                         || error
@@ -1372,6 +1375,7 @@ impl AppView {
                         self.show_archive_with_tree(info, tree, false, cx);
                         self.set_status("压缩包修改完成。", false, cx);
                     }
+                    #[cfg(any(windows, target_os = "macos", test))]
                     Ok(JobOutput::Dragged {
                         entries,
                         dropped,
@@ -2193,6 +2197,7 @@ mod tests {
         }
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
     #[gpui_kit::test]
     fn drag_progress_waits_for_extraction_and_empty_folder_drop_succeeds(
         cx: &mut gpui_kit::TestAppContext,
