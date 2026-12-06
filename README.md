@@ -81,6 +81,32 @@ With caches excluded, compress 30.6 GB of files into a 67 MB ZIP archive in unde
 
 <p align="center"><img src="assets/demo/zip-skip-cache.gif" width="720" alt="启用忽略缓存模式创建 ZIP 压缩包 / Create a ZIP archive while skipping caches"></p>
 
+### macOS 操作演示 / macOS workflow demos
+
+以下录屏约 15 倍速播放；压缩和解压通过 Finder 的 Hx6Zip 操作启动。耗时以录屏中的实际结果为准。
+
+The recordings below are accelerated approximately 15x. Compression and extraction are started using Hx6Zip actions in Finder; the times are the actual results shown in the recordings.
+
+**ZIP 压缩：47 秒 / ZIP compression: 47 seconds**
+
+<p align="center"><img src="assets/demo/macos-zip-compress.gif" width="720" alt="macOS 上使用 Hx6Zip 压缩 ZIP / Compress ZIP with Hx6Zip on macOS"></p>
+
+**ZIP 解压：40 秒 / ZIP extraction: 40 seconds**
+
+<p align="center"><img src="assets/demo/macos-zip-extract.gif" width="720" alt="macOS 上使用 Hx6Zip 解压 ZIP / Extract ZIP with Hx6Zip on macOS"></p>
+
+**7z 压缩：3 分 40 秒 / 7z compression: 3 minutes 40 seconds**
+
+<p align="center"><img src="assets/demo/macos-7z-compress.gif" width="720" alt="macOS 上使用 Hx6Zip 压缩 7z / Compress 7z with Hx6Zip on macOS"></p>
+
+**7z 解压：1 分 30 秒 / 7z extraction: 1 minute 30 seconds**
+
+<p align="center"><img src="assets/demo/macos-7z-extract.gif" width="720" alt="macOS 上使用 Hx6Zip 解压 7z / Extract 7z with Hx6Zip on macOS"></p>
+
+**从 7z 拖出文件：23.7 GB，1 分 3 秒 / Drag 23.7 GB out of a 7z archive: 1 minute 3 seconds**
+
+<p align="center"><img src="assets/demo/macos-archive-drag-out.gif" width="720" alt="macOS 上从 7z 压缩包拖出文件 / Drag files out of a 7z archive on macOS"></p>
+
 ## 项目的由来
 1、需求：长期以来，没有一款适合程序员使用的压缩软件。需要快速压缩大量的文件，可能有几百个G，其中有一些是缓存，有一些是依赖，还有一些是正在被占用的文件，还有一些是链接。
 2、现有压缩软件有很多被人加了广告或者病毒，非常让人反感。
@@ -115,6 +141,17 @@ With caches excluded, compress 30.6 GB of files into a 67 MB ZIP archive in unde
 | 7-Zip | 1 分 40 秒 | 51 秒 | 5 分钟 | 5 分钟 | 明显卡顿（慢约 5~6 倍） |
 | WinRAR | 2 分 11 秒 | 1 分 7 秒 | 5 分 20 秒 | 5 分 20 秒 | 严重卡顿（慢约 5~7 倍） |
 | Hx6Zip（排除缓存） | 1 秒 | 1 秒 | 1 秒 | 1 秒 | 瞬间完成 |
+
+### macOS：Hx6Zip 与 Keka
+
+以下是 Apple Silicon Mac 录屏中的单次测试，使用同名项目目录；Hx6Zip 显示原始数据为 30.7 GB。压缩包大小统一采用 Finder 显示值；Keka 耗时按录屏文件名记录，约为所列数值。
+
+| 软件 | ZIP 压缩 | ZIP 体积 | ZIP 解压 | 7z 压缩 | 7z 体积 | 7z 解压 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hx6Zip | 47 秒 | 9.63 GB | 40 秒 | 3 分 40 秒 | 6.72 GB | 1 分 30 秒 |
+| Keka | 约 3 分 40 秒 | 9.48 GB | 约 52 秒 | 约 12 分 10 秒 | 3.99 GB | 约 40 秒 |
+
+这不是严格的同参数基准：未验证各次输入文件完全一致，录屏中的压缩设置也不同。Hx6Zip 使用高速完整性模式；Keka 的 7z 设置勾选了固实归档和排除 Mac 资源文件。解压使用的压缩包不同，尤其 7z 包大小不同，因此解压耗时不能视为相同输入的直接对比。结果受数据、设置和硬件影响。
 
 ### 关键数据洞察
 
@@ -248,7 +285,7 @@ cargo test --release --bin hx6zip compare_zip_promise_concurrency -- --ignored -
 
 ## English
 
-Hx6Zip is an open-source, cross-platform desktop archive manager for developers, supporting Windows, macOS, and Linux. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. Platform integration and testing vary: macOS is still in development, and Linux has not been verified in this round of testing. See the [four workflow demos](#demos).
+Hx6Zip is an open-source, cross-platform desktop archive manager for developers, supporting Windows, macOS, and Linux. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. Platform integration and testing vary: macOS is still in development, and Linux has not been verified in this round of testing. See the [workflow demos](#demos).
 
 Hx6Zip is designed for everyday project archives: optionally skip caches, frontend dependencies, version-control directories, and files locked by other processes. When dragging entries out of an archive, Hx6Zip can extract them directly to the target, reducing temporary-file and copy overhead. Actual performance varies with archive format, data, and hardware.
 
@@ -318,6 +355,17 @@ Multipliers are calculated against Hx6Zip Standard mode. “Exclude caches” fi
 | 7-Zip | 1 min 40 sec | 51 sec | 5 min | 5 min | Noticeable slowdown (~5–6x slower) |
 | WinRAR | 2 min 11 sec | 1 min 7 sec | 5 min 20 sec | 5 min 20 sec | Severe slowdown (~5–7x slower) |
 | Hx6Zip (Exclude caches) | 1 sec | 1 sec | 1 sec | 1 sec | Instant |
+
+### macOS: Hx6Zip vs. Keka
+
+These are single runs recorded on an Apple Silicon Mac using a project directory with the same name; Hx6Zip reports 30.7 GB of original data. Archive sizes use Finder's displayed values. Keka times are approximate, as recorded in the video filenames.
+
+| Tool | ZIP compression | ZIP size | ZIP extraction | 7z compression | 7z size | 7z extraction |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hx6Zip | 47 sec | 9.63 GB | 40 sec | 3 min 40 sec | 6.72 GB | 1 min 30 sec |
+| Keka | ~3 min 40 sec | 9.48 GB | ~52 sec | ~12 min 10 sec | 3.99 GB | ~40 sec |
+
+This is not a controlled, identical-settings benchmark: the inputs were not verified to be identical and the compression settings differ. Hx6Zip uses high-speed integrity mode; Keka's 7z settings enable solid archives and exclusion of Mac resource files. The tools extract different archives, with notably different 7z sizes, so extraction times are not a direct comparison using identical inputs. Results vary with data, settings, and hardware.
 
 ### Key takeaways
 
