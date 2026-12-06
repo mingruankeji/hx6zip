@@ -1509,7 +1509,57 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .gap(px(12.0))
-                            .child(section_title("3", text(self.language, "两种模式的区别"), palette))
+                            .child(section_title("3", text(self.language, "操作完成倒计时"), palette))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(palette.muted)
+                                    .child(text(self.language, "设置右键操作窗口完成后自动关闭的等待时间（秒）；最小值为 0，0 表示操作完成后立即关闭。")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(div().w(px(160.0)).child(Input::new(&self.completion_countdown_input)))
+                                    .child(text(self.language, "秒"))
+                                    .child(
+                                        Button::new("save-completion-countdown")
+                                            .outline()
+                                            .label(text(self.language, "保存"))
+                                            .disabled(busy)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                let value = this
+                                                    .completion_countdown_input
+                                                    .read(cx)
+                                                    .value()
+                                                    .to_string();
+                                                match value.parse::<u64>() {
+                                                    Ok(seconds) => this
+                                                        .set_completion_countdown_seconds(
+                                                            seconds, window, cx,
+                                                        ),
+                                                    Err(_) => this.set_status(
+                                                        "请输入不小于 0 的整数秒数。",
+                                                        true,
+                                                        cx,
+                                                    ),
+                                                }
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .rounded(px(12.0))
+                            .border_1()
+                            .border_color(palette.border)
+                            .bg(palette.surface)
+                            .p(px(18.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(12.0))
+                            .child(section_title("4", text(self.language, "两种模式的区别"), palette))
                             .child(
                                 div()
                                     .rounded(px(8.0))

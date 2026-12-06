@@ -835,6 +835,18 @@ fn english_translation(chinese: &str) -> Option<&'static str> {
             "Starts automatically · Adds a number to duplicate names · Does not overwrite existing files"
         }
         "秒后自动关闭" => "seconds until close",
+        "操作完成倒计时" => "Completion countdown",
+        "设置右键操作窗口完成后自动关闭的等待时间（秒）；最小值为 0，0 表示操作完成后立即关闭。" => {
+            "Set how many seconds the operation window waits before closing. The minimum is 0; 0 closes it immediately when the operation completes."
+        }
+        "秒" => "seconds",
+        "请输入不小于 0 的整数秒数。" => {
+            "Enter a whole number of seconds greater than or equal to 0."
+        }
+        "操作完成倒计时设置已保存。" => "Completion countdown setting saved.",
+        "倒计时设置过大，无法启动自动关闭。" => {
+            "The countdown is too large to start automatic closing."
+        }
         "轻松管理压缩文件" => "Manage archives with ease",
         "简单 · 安全 · 原生" => "Simple · Safe · Native",
         "支持 ZIP、7z、RAR、CAB 和 TAR 等" => "Supports ZIP, 7z, RAR, CAB, TAR, and more",

@@ -144,6 +144,7 @@ pub struct AppView {
     create_password: Entity<InputState>,
     confirm_password: Entity<InputState>,
     split_destination: Entity<InputState>,
+    completion_countdown_input: Entity<InputState>,
     split_size: Entity<SelectState<SearchableVec<&'static str>>>,
     sources: Vec<PathBuf>,
     destination: Option<PathBuf>,
@@ -157,6 +158,7 @@ pub struct AppView {
     open_after_extract: bool,
     dark: bool,
     integrity_mode: IntegrityMode,
+    completion_countdown_seconds: u64,
     language: Language,
     source_filters: SourceFilters,
     settings_path: Option<PathBuf>,
@@ -205,6 +207,15 @@ impl AppView {
         let split_destination = cx.new(|cx| {
             InputState::new(window, cx).placeholder(text(language, "输入分割目标文件夹"))
         });
+        let completion_countdown_input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_value(
+                stored_settings.completion_countdown_seconds.to_string(),
+                window,
+                cx,
+            );
+            input
+        });
         let split_size = cx.new(|cx| {
             SelectState::new(
                 SearchableVec::new(
@@ -239,6 +250,7 @@ impl AppView {
             create_password,
             confirm_password,
             split_destination,
+            completion_countdown_input,
             split_size,
             sources: Vec::new(),
             destination: None,
@@ -253,6 +265,7 @@ impl AppView {
             dark: false,
             language,
             integrity_mode: stored_settings.integrity_mode,
+            completion_countdown_seconds: stored_settings.completion_countdown_seconds,
             source_filters: stored_settings.source_filters,
             settings_path,
             status: text(language, "双击浏览文件，右键选择压缩或解压操作。").to_owned(),
@@ -286,6 +299,7 @@ impl AppView {
         let settings = settings::Settings {
             language,
             integrity_mode: self.integrity_mode,
+            completion_countdown_seconds: self.completion_countdown_seconds,
             source_filters: self.source_filters,
         };
         match settings::save(self.settings_path.as_deref(), settings) {
@@ -1155,7 +1169,17 @@ impl AppView {
     }
 
     fn schedule_auto_close(&mut self, cx: &mut Context<Self>) {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        if self.completion_countdown_seconds == 0 {
+            self.close_deadline = None;
+            cx.quit();
+            return;
+        }
+        let Some(deadline) =
+            Instant::now().checked_add(Duration::from_secs(self.completion_countdown_seconds))
+        else {
+            self.set_status("倒计时设置过大，无法启动自动关闭。", true, cx);
+            return;
+        };
         self.close_deadline = Some(deadline);
         cx.notify();
         cx.spawn(async move |view, cx| {
@@ -1531,6 +1555,7 @@ impl AppView {
         let settings = settings::Settings {
             language: self.language,
             integrity_mode: mode,
+            completion_countdown_seconds: self.completion_countdown_seconds,
             source_filters: self.source_filters,
         };
         match settings::save(self.settings_path.as_deref(), settings) {
@@ -1557,6 +1582,7 @@ impl AppView {
         let settings = settings::Settings {
             language: self.language,
             integrity_mode: self.integrity_mode,
+            completion_countdown_seconds: self.completion_countdown_seconds,
             source_filters,
         };
         match settings::save(self.settings_path.as_deref(), settings) {
@@ -1579,6 +1605,37 @@ impl AppView {
         let mut filters = self.source_filters;
         filters.ignore_common_cache_dirs = ignored;
         self.set_source_filters(filters, cx);
+    }
+
+    fn set_completion_countdown_seconds(
+        &mut self,
+        seconds: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.running.is_some() {
+            self.set_status("请等待当前任务完成后再更改设置。", true, cx);
+            return;
+        }
+        if seconds == self.completion_countdown_seconds {
+            return;
+        }
+        let settings = settings::Settings {
+            language: self.language,
+            integrity_mode: self.integrity_mode,
+            completion_countdown_seconds: seconds,
+            source_filters: self.source_filters,
+        };
+        match settings::save(self.settings_path.as_deref(), settings) {
+            Ok(()) => {
+                self.completion_countdown_seconds = seconds;
+                self.completion_countdown_input.update(cx, |input, cx| {
+                    input.set_value(seconds.to_string(), window, cx)
+                });
+                self.set_status("操作完成倒计时设置已保存。", false, cx);
+            }
+            Err(error) => self.set_status(format!("{error:#}"), true, cx),
+        }
     }
 
     fn set_ignore_frontend_dependencies(&mut self, ignored: bool, cx: &mut Context<Self>) {
@@ -2244,6 +2301,7 @@ mod tests {
             settings::Settings {
                 language: super::Language::system_default(),
                 integrity_mode: IntegrityMode::Normal,
+                completion_countdown_seconds: 5,
                 source_filters: SourceFilters {
                     ignore_common_cache_dirs: true,
                     ignore_frontend_dependencies: true,

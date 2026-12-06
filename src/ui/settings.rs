@@ -23,6 +23,7 @@ enum StoredMode {
 struct StoredSettings {
     language: Option<Language>,
     integrity_mode: StoredMode,
+    completion_countdown_seconds: Option<u64>,
     ignore_common_cache_dirs: bool,
     ignore_frontend_dependencies: bool,
     ignore_version_control_dirs: bool,
@@ -33,6 +34,7 @@ struct StoredSettings {
 pub(super) struct Settings {
     pub(super) language: Language,
     pub(super) integrity_mode: IntegrityMode,
+    pub(super) completion_countdown_seconds: u64,
     pub(super) source_filters: SourceFilters,
 }
 
@@ -41,6 +43,7 @@ impl Default for Settings {
         Self {
             language: Language::system_default(),
             integrity_mode: IntegrityMode::Normal,
+            completion_countdown_seconds: 5,
             source_filters: SourceFilters::default(),
         }
     }
@@ -66,6 +69,7 @@ pub(super) fn load(path: Option<&Path>) -> Settings {
             StoredMode::Safe => IntegrityMode::Safe,
             StoredMode::Normal => IntegrityMode::Normal,
         },
+        completion_countdown_seconds: stored.completion_countdown_seconds.unwrap_or(5),
         source_filters: SourceFilters {
             ignore_common_cache_dirs: stored.ignore_common_cache_dirs,
             ignore_frontend_dependencies: stored.ignore_frontend_dependencies,
@@ -83,6 +87,7 @@ pub(super) fn save(path: Option<&Path>, settings: Settings) -> Result<()> {
             IntegrityMode::Safe => StoredMode::Safe,
             IntegrityMode::Normal => StoredMode::Normal,
         },
+        completion_countdown_seconds: Some(settings.completion_countdown_seconds),
         ignore_common_cache_dirs: settings.source_filters.ignore_common_cache_dirs,
         ignore_frontend_dependencies: settings.source_filters.ignore_frontend_dependencies,
         ignore_version_control_dirs: settings.source_filters.ignore_version_control_dirs,
@@ -113,6 +118,7 @@ mod tests {
         let settings = Settings {
             language: Language::English,
             integrity_mode: IntegrityMode::Safe,
+            completion_countdown_seconds: 0,
             source_filters: SourceFilters {
                 ignore_common_cache_dirs: true,
                 ignore_frontend_dependencies: true,
@@ -138,6 +144,7 @@ mod tests {
             Settings {
                 language: Language::system_default(),
                 integrity_mode: IntegrityMode::Safe,
+                completion_countdown_seconds: 5,
                 source_filters: SourceFilters::default(),
             }
         );

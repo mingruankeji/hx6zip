@@ -41,6 +41,7 @@ Drag 23.6 GB from an archive containing 30.6 GB of original files in 1 minute 13
 - 在压缩包与文件夹之间拖放文件；支持选择性解压、Windows 右键快速压缩和解压。
 - 分割文件并合并连续分片。
 - 后台运行压缩任务，显示进度和速度，支持暂停与取消。
+- 可设置右键操作窗口完成后的自动关闭倒计时（秒）；默认 5 秒，设置为 0 时操作完成后立即关闭。
 - 提供高速和安全两种完整性模式。安全模式会在发布压缩结果前进行额外校验，并在受支持的失败或取消场景下回滚文件操作。
 - 首次启动会检测系统区域设置：简体中文系统默认中文，其他系统默认 English。可从菜单切换；选择后会保存，不随系统语言自动改变。
 - 内置 HTTP API 测试工具。
@@ -192,6 +193,7 @@ The installer integrates with Explorer. The current MSI uses a development certi
 - Drag and drop files between archives and folders, selectively extract entries, and use Explorer context-menu actions for quick compression and extraction.
 - Split files and join numbered parts.
 - Run background jobs with progress reporting, pause, and cancellation.
+- Configure the operation window's auto-close countdown in seconds after a task finishes; defaults to 5 seconds, and 0 closes it immediately when the task completes.
 - Choose between high-speed and safe integrity modes. Safe mode performs additional verification and rolls back supported file operations on failure or cancellation.
 - On first launch, the GUI uses Simplified Chinese for Simplified Chinese system locales and English otherwise. Switch languages from the menu; the choice is saved and will not follow later system-locale changes.
 - Use the built-in HTTP API testing tool.
