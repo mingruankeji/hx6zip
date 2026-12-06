@@ -37,7 +37,7 @@ trap 'rm -rf "$APPDIR"' EXIT
     --appdir "$APPDIR" \
     --executable "$BINARY" \
     --desktop-file "$ROOT/installer/linux/hx6zip.desktop" \
-    --icon-file "$ROOT/assets/hx6zip.png"
+    --icon-file "$ROOT/installer/linux/hx6zip.png"
 
 install -Dm644 "$ROOT/THIRD_PARTY_NOTICES.txt" \
     "$APPDIR/usr/share/doc/hx6zip/THIRD_PARTY_NOTICES.txt"
