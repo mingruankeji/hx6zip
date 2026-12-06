@@ -35,6 +35,11 @@ for size in 16 32 128 256 512; do
         --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/Hx6Zip.icns"
+mkdir -p "$app/Contents/Resources/FinderActions"
+cp installer/macos/install-finder-actions.sh installer/macos/finder-action.sh \
+    installer/macos/finder-workflow.plist installer/macos/finder-service.plist \
+    installer/macos/ServicesMenu.strings installer/macos/ServicesMenu.en.strings \
+    "$app/Contents/Resources/FinderActions/"
 cp installer/macos/Info.plist "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"

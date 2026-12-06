@@ -38,7 +38,9 @@ fn make_large_archive(root: &Path, format: ArchiveFormat) -> PathBuf {
             }
             writer.finish().unwrap().flush().unwrap();
         }
-        ArchiveFormat::Tar => unreachable!("TAR has a fixed entry limit"),
+        ArchiveFormat::Tar | ArchiveFormat::Compressed(_) => {
+            unreachable!("large archive fixture only supports ZIP and 7z")
+        }
     }
     path
 }

@@ -89,21 +89,21 @@
               <RegistryValue Name="SubCommands" Value="" Type="string" />
               <RegistryValue Name="MultiSelectModel" Value="Player" Type="string" />
               <RegistryKey Key="shell\01.CreateZip">
-                <RegistryValue Name="MUIVerb" Value="创建 ZIP 压缩包" Type="string" />
+                <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-101" Type="string" />
                 <RegistryValue Name="MultiSelectModel" Value="Player" Type="string" />
                 <RegistryKey Key="command">
                   <RegistryValue Name="DelegateExecute" Value="{DC99DB75-8A46-4D65-9F25-329FDFCB0C60}" Type="string" />
                 </RegistryKey>
               </RegistryKey>
               <RegistryKey Key="shell\02.Create7z">
-                <RegistryValue Name="MUIVerb" Value="创建 7z 压缩包" Type="string" />
+                <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-102" Type="string" />
                 <RegistryValue Name="MultiSelectModel" Value="Player" Type="string" />
                 <RegistryKey Key="command">
                   <RegistryValue Name="DelegateExecute" Value="{C58AD8E4-E793-4374-A2D2-76054397C012}" Type="string" />
                 </RegistryKey>
               </RegistryKey>
               <RegistryKey Key="shell\03.OpenArchive">
-                <RegistryValue Name="MUIVerb" Value="打开和解压" Type="string" />
+                <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-103" Type="string" />
                 <RegistryValue Name="MultiSelectModel" Value="Single" Type="string" />
                 <RegistryValue Name="AppliesTo" Value="$(var.Hx6ZipArchiveFilter)" Type="string" />
                 <RegistryKey Key="command">
@@ -113,7 +113,7 @@
             </RegistryKey>
 
             <RegistryKey Root="HKCU" Key="Software\Classes\AllFilesystemObjects\shell\Hx6Zip\shell\04.ExtractHere">
-              <RegistryValue Name="MUIVerb" Value="解压到当前文件夹" Type="string" />
+              <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-104" Type="string" />
               <RegistryValue Name="MultiSelectModel" Value="Single" Type="string" />
               <RegistryValue Name="AppliesTo" Value="$(var.Hx6ZipArchiveFilter)" Type="string" />
               <RegistryKey Key="command">
@@ -121,7 +121,7 @@
               </RegistryKey>
             </RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\AllFilesystemObjects\shell\Hx6Zip\shell\05.ExtractFolder">
-              <RegistryValue Name="MUIVerb" Value="解压到压缩文件名文件夹" Type="string" />
+              <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-105" Type="string" />
               <RegistryValue Name="MultiSelectModel" Value="Single" Type="string" />
               <RegistryValue Name="AppliesTo" Value="$(var.Hx6ZipArchiveFilter)" Type="string" />
               <RegistryKey Key="command">
@@ -129,14 +129,14 @@
               </RegistryKey>
             </RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\AllFilesystemObjects\shell\Hx6Zip\shell\06.AddToArchive">
-              <RegistryValue Name="MUIVerb" Value="添加到压缩文件" Type="string" />
+              <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-106" Type="string" />
               <RegistryValue Name="MultiSelectModel" Value="Player" Type="string" />
               <RegistryKey Key="command">
                 <RegistryValue Name="DelegateExecute" Value="{1252546F-25DA-49CC-B862-A443BA0D0E15}" Type="string" />
               </RegistryKey>
             </RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\AllFilesystemObjects\shell\Hx6Zip\shell\07.ExtractTo">
-              <RegistryValue Name="MUIVerb" Value="解压到" Type="string" />
+              <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-107" Type="string" />
               <RegistryValue Name="MultiSelectModel" Value="Single" Type="string" />
               <RegistryValue Name="AppliesTo" Value="$(var.Hx6ZipArchiveFilter)" Type="string" />
               <RegistryKey Key="command">
@@ -144,12 +144,12 @@
               </RegistryKey>
             </RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\AllFilesystemObjects\shell\Hx6Zip\shell\08.SplitFile">
-              <RegistryValue Name="MUIVerb" Value="分割文件" Type="string" />
+              <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-108" Type="string" />
               <RegistryValue Name="MultiSelectModel" Value="Single" Type="string" />
               <RegistryValue Name="ExplorerCommandHandler" Value="{F4774D42-41E4-4AC8-B964-9A37688AE101}" Type="string" />
             </RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\AllFilesystemObjects\shell\Hx6Zip\shell\09.MergeFiles">
-              <RegistryValue Name="MUIVerb" Value="合并文件" Type="string" />
+              <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-109" Type="string" />
               <RegistryValue Name="MultiSelectModel" Value="Player" Type="string" />
               <RegistryValue Name="ExplorerCommandHandler" Value="{F4774D42-41E4-4AC8-B964-9A37688AE102}" Type="string" />
             </RegistryKey>
@@ -162,7 +162,7 @@
               <RegistryValue Name="ThreadingModel" Value="Apartment" Type="string" />
             </RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\AllFilesystemObjects\shell\Hx6Zip\shell\10.CreateEachZip">
-              <RegistryValue Name="MUIVerb" Value="压缩每个到单独的压缩包中" Type="string" />
+              <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-110" Type="string" />
               <RegistryValue Name="MultiSelectModel" Value="Player" Type="string" />
               <RegistryKey Key="command">
                 <RegistryValue Name="DelegateExecute" Value="{F4774D42-41E4-4AC8-B964-9A37688AE104}" Type="string" />
@@ -179,19 +179,19 @@
               <RegistryValue Name="Icon" Value="[INSTALLFOLDER]hx6zip.exe,0" Type="string" />
               <RegistryValue Name="SubCommands" Value="" Type="string" />
               <RegistryKey Key="shell\01.CreateZip">
-                <RegistryValue Name="MUIVerb" Value="创建 ZIP 压缩包" Type="string" />
+                <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-101" Type="string" />
                 <RegistryKey Key="command">
                   <RegistryValue Value="&quot;[INSTALLFOLDER]hx6zip.exe&quot; --create-zip &quot;%V&quot;" Type="string" />
                 </RegistryKey>
               </RegistryKey>
               <RegistryKey Key="shell\02.Create7z">
-                <RegistryValue Name="MUIVerb" Value="创建 7z 压缩包" Type="string" />
+                <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-102" Type="string" />
                 <RegistryKey Key="command">
                   <RegistryValue Value="&quot;[INSTALLFOLDER]hx6zip.exe&quot; --create-7z &quot;%V&quot;" Type="string" />
                 </RegistryKey>
               </RegistryKey>
               <RegistryKey Key="shell\03.AddToArchive">
-                <RegistryValue Name="MUIVerb" Value="添加到压缩文件" Type="string" />
+                <RegistryValue Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-106" Type="string" />
                 <RegistryKey Key="command">
                   <RegistryValue Value="&quot;[INSTALLFOLDER]hx6zip.exe&quot; --add-to-archive &quot;%V&quot;" Type="string" />
                 </RegistryKey>
@@ -247,6 +247,11 @@
                 <RegistryValue Name=".zip" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".zipx" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".jar" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".war" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".ipa" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".apk" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".appx" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".xpi" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".odt" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".ods" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".odp" Value="Hx6Zip.Archive.1" Type="string" />
@@ -261,7 +266,9 @@
                 <RegistryValue Name=".cab" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".rar" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".iso" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".cpio" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".tar" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".pax" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".gz" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".tgz" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".bz2" Value="Hx6Zip.Archive.1" Type="string" />
@@ -269,6 +276,9 @@
                 <RegistryValue Name=".tbz2" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".xz" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".txz" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".lz" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".tlz" Value="Hx6Zip.Archive.1" Type="string" />
+                <RegistryValue Name=".lzma" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".zst" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".zstd" Value="Hx6Zip.Archive.1" Type="string" />
                 <RegistryValue Name=".tzst" Value="Hx6Zip.Archive.1" Type="string" />
@@ -285,6 +295,11 @@
             </RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\.zipx\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\.jar\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.war\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.ipa\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.apk\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.appx\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.xpi\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\.odt\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\.ods\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\.odp\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
@@ -305,9 +320,11 @@
               <RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" />
             </RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\.iso\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.cpio\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\.tar\OpenWithProgids">
               <RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" />
             </RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.pax\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\.gz\OpenWithProgids">
               <RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" />
             </RegistryKey>
@@ -329,6 +346,9 @@
             <RegistryKey Root="HKCU" Key="Software\Classes\.txz\OpenWithProgids">
               <RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" />
             </RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.lz\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.tlz\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
+            <RegistryKey Root="HKCU" Key="Software\Classes\.lzma\OpenWithProgids"><RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" /></RegistryKey>
             <RegistryKey Root="HKCU" Key="Software\Classes\.zst\OpenWithProgids">
               <RegistryValue Name="Hx6Zip.Archive.1" Value="" Type="string" />
             </RegistryKey>

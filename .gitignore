@@ -8,3 +8,4 @@
 *.pem
 *.key
 *.tmp
+.DS_Store

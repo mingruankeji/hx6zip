@@ -1,0 +1,6 @@
+此卸载程序将删除 /Applications/Hx6Zip.app，以及当前登录用户未修改的 Hx6Zip Finder 快速操作。
+用户配置和其他文件会保留。请先退出 Hx6Zip；如果同名快速操作已被修改，卸载将停止。
+
+This uninstaller removes /Applications/Hx6Zip.app and the current console user's
+unmodified Hx6Zip Finder quick actions. User settings and other files are kept.
+Quit Hx6Zip first. Uninstallation stops if a matching quick action was modified.

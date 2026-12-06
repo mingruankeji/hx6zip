@@ -10,7 +10,7 @@ use chrono::{Local, NaiveDate, TimeZone};
 
 use super::{
     ArchiveEntry, ArchiveInfo, ArchiveKind, Cancelled, Compression, JobControl,
-    MAX_ARCHIVE_ENTRIES, rar,
+    MAX_ARCHIVE_ENTRIES, cpio::read_cpio_entries, rar,
 };
 
 const MAX_TAR_METADATA_BYTES: u64 = 1024 * 1024;
@@ -28,6 +28,14 @@ pub(super) fn inspect_other(
     let entries = match format {
         ArchiveKind::Cab => inspect_cab(file, control)?,
         ArchiveKind::Rar => rar::inspect(path, password, control)?,
+        ArchiveKind::Cpio => {
+            let mut entries = Vec::new();
+            read_cpio_entries(&mut file, control, |entry, _| {
+                entries.push(entry.clone());
+                Ok(())
+            })?;
+            entries
+        }
         ArchiveKind::Tar(compression) => {
             let mut entries = Vec::new();
             read_tar_entries(&mut file, compression, control, |entry, _| {
@@ -171,6 +179,14 @@ pub(super) fn open_stream<'a>(
             true,
             MAX_DECODER_MEMORY_KIB,
         )),
+        Compression::Lzip => Box::new(lzma_rust2::LzipReader::new_mem_limit(
+            input,
+            MAX_DECODER_MEMORY_KIB,
+        )),
+        Compression::Lzma => Box::new(
+            lzma_rust2::LzmaReader::new_mem_limit(input, MAX_DECODER_MEMORY_KIB, None)
+                .context("无法初始化 LZMA 解码器")?,
+        ),
         Compression::Zstd => {
             let mut decoder =
                 zstd::stream::read::Decoder::new(input).context("无法初始化 Zstandard 解码器")?;

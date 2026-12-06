@@ -3429,6 +3429,7 @@ name = "hx6zip-shell-extension"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "embed-resource",
  "hx6zip-shell-protocol",
  "tempfile",
  "windows 0.61.3",

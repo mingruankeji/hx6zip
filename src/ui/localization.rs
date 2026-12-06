@@ -640,6 +640,14 @@ fn english_translation(chinese: &str) -> Option<&'static str> {
         "TAR 格式不支持加密，请清除密码后重试。" => {
             "TAR archives do not support encryption. Clear the password and try again."
         }
+        "所选格式不支持加密，请清除密码后重试。" => {
+            "The selected format does not support encryption. Clear the password and try again."
+        }
+        "所选格式不支持加密。" => "The selected format does not support encryption.",
+        "单文件直接压缩；文件夹或多个文件先打包 TAR。所选格式不支持加密。" => {
+            "Single files are compressed directly; folders and multiple files are packed as TAR first. Encryption is not supported."
+        }
+        "正在打包 TAR" => "Packing TAR",
         "两次输入的密码不一致。" => "The passwords do not match.",
         "请先选择压缩包的保存位置。" => "Choose where to save the archive first.",
         "请先添加需要压缩的文件或文件夹。" => {
@@ -856,7 +864,7 @@ fn english_translation(chinese: &str) -> Option<&'static str> {
         "查看归档内容，安全提取所需文件" => {
             "Browse archive contents and safely extract selected files"
         }
-        "将文件和文件夹整理为 ZIP 或 7z" => "Package files and folders as ZIP or 7z",
+        "将文件和文件夹整理为压缩包" => "Package files and folders into an archive",
         "选择压缩和解压的完整性模式" => {
             "Choose integrity settings for compression and extraction"
         }

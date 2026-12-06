@@ -50,7 +50,7 @@ pub(super) fn begin(
     entries: &[(String, bool)],
     concurrency: usize,
 ) -> Result<Receiver<Message>> {
-    let handle = window.window_handle().context("无法获取主窗口")?;
+    let handle = HasWindowHandle::window_handle(window).context("无法获取主窗口")?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         bail!("主窗口不是 macOS 窗口");
     };

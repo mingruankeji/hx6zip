@@ -2,7 +2,7 @@
 
 **中文** | [English](#english)
 
-Hx6Zip 是一款面向开发者的 Windows 桌面压缩软件。核心压缩与解压逻辑使用 Rust 实现，界面基于 GPUI Kit；无需安装 7-Zip，也不依赖 7-Zip 动态库或外部 `7z.exe`。
+Hx6Zip 是一款面向开发者的跨平台开源桌面压缩软件，支持 Windows、macOS 和 Linux。核心压缩与解压逻辑使用 Rust 实现，界面基于 GPUI Kit；无需安装 7-Zip，也不依赖 7-Zip 动态库或外部 `7z.exe`。各平台的集成和验证进度不同：macOS 仍在开发中，Linux 尚未在本次测试中验证。
 
 Hx6Zip 为代码仓库和项目目录提供快速归档方式：可排除缓存、前端依赖、版本控制目录及占用中的文件；从压缩包拖出文件时，优先直接解压到目标位置，减少临时文件和重复复制。性能取决于压缩格式、文件特征和硬件，不同场景的表现会有差异。
 
@@ -28,15 +28,24 @@ Drag 23.6 GB from an archive containing 30.6 GB of original files in 1 minute 13
 - [Windows x64 安装版（MSI）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.2/Hx6Zip-Setup-0.1.2-x64.msi)
 - [Windows x64 便携版（ZIP）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.2/Hx6Zip-Portable-0.1.2-x64.zip)
 
+macOS 可按下方说明从源码构建本地安装包；Linux 尚未提供经过验证的安装包。
+
 安装版可集成资源管理器右键菜单。当前安装包使用开发证书，Windows 可能提示“未知发布者”或请求管理员权限以信任证书；请仅安装你信任的软件。便携版不注册系统菜单。
+
+Windows 右键菜单根据系统显示语言使用简体中文或英文，与应用内保存的语言设置分别生效。
 
 ## 主要功能
 
 - **Rust 驱动，轻量独立**：桌面界面使用 GPUI Kit；支持多种常见归档格式，不需要系统安装 7-Zip 或调用其动态库。
 - **为开发工作流优化**：创建归档时可按需排除常见缓存目录、`node_modules`、`.git` / `.svn` 版本控制目录，以及因文件共享冲突而无法读取的文件，避免无关文件拖慢项目打包。
-- **快速拖出压缩包**：将选中的文件或文件夹拖到资源管理器，优先由 Hx6Zip 直接解压到目标位置，避免先完整解压到临时目录再复制；固实压缩格式和特殊目标可能需要更多处理。
+- **快速拖出压缩包**：将选中的文件或文件夹拖到文件管理器，在受支持的平台上优先由 Hx6Zip 直接解压到目标位置，避免先完整解压到临时目录再复制；固实压缩格式和特殊目标可能需要更多处理。
 - **链接不再悄悄丢失**：扫描到可记录的失效链接等特殊情况时，会在归档中保留说明清单；解压时可按清单尝试恢复受支持的链接，降低项目目录因链接无法还原而缺文件的风险。
-- 浏览文件夹和压缩包；创建 ZIP、7z、TAR，查看、解压 ZIP、7z、RAR、CAB、ISO、TAR 及常见压缩流格式。
+- 浏览文件夹和压缩包；创建 ZIP、7z、TAR、GZIP、BZIP2、XZ、Zstandard、Brotli 和 LZIP，查看、解压 ZIP、7z、RAR、CAB、ISO、TAR 及常见压缩流格式。
+- 支持读取 LZIP（`.lz`、`.tar.lz`）和 LZMA（`.lzma`、`.tar.lzma`、`.tlz`），以及基于 ZIP 的 WAR、IPA、APK、APPX 和 XPI。LZMA 压缩流目前只支持读取。
+- 支持读取以 `.pax` 命名的 PAX 格式 TAR；PAX 扩展元数据和特殊文件仍受 TAR 的安全限制。
+- 支持读取 `.cpio` 的 newc（`070701`）和校验和（`070702`）变体，不支持创建、旧 CPIO 变体、拼接归档或直接读取压缩后的 CPIO（如 `.cpgz`）。文件名须为 UTF-8，含终止符最多 4096 字节，条目最多 100,000 个，结束填充最多 16 MiB；暂不解压 CPIO 硬链接、符号链接和特殊文件。
+- 创建压缩流时，单个文件直接压缩（例如 `file.txt.gz`）；文件夹或多个文件先生成 TAR，再压缩（例如 `folder.tar.gz`）。这些格式不支持加密；TAR 中间文件保存在目标目录的临时工作文件夹，需要额外磁盘空间，并在任务结束后清理。
+- 以 `.tar` 结尾的单文件压缩后会按惯例被当作压缩 TAR 浏览；若文件内容并非 TAR，请使用不以 `.tar` 结尾的输出名称。
 - 修改 ZIP 和 7z，支持添加、替换和删除内容；可处理加密 ZIP、7z 和 RAR。
 - 在压缩包与文件夹之间拖放文件；支持选择性解压、Windows 右键快速压缩和解压。
 - 分割文件并合并连续分片。
@@ -152,7 +161,7 @@ Hx6Zip 支持一组常用的 7-Zip 命令字母，但按项目现有模式在 GU
 
 ## 构建
 
-需要 Rust 1.93 或更高版本。构建并运行 GUI：
+需要 Rust 1.93 或更高版本。以下为构建并运行 GUI 的 Windows 示例：
 
 ```powershell
 cargo build --release
@@ -168,7 +177,11 @@ wix extension add WixToolset.UI.wixext/6.0.2
 
 ### macOS（开发中）
 
-macOS 支持尚未完成，也尚未在 Mac 上验证。当前可在安装了 Xcode 命令行工具和 Rust 1.93 或更高版本的 Mac 上尝试构建双架构应用：
+macOS 支持尚未完成。已在 Apple Silicon Mac 上初步验证构建及 ZIP 拖出；ZIP、7z、TAR，以及 TAR+GZIP/BZIP2/XZ/LZIP 已与系统 bsdtar 进行双向互通测试，ZIP 和 7z 也通过了官方 7-Zip 26.06 的互通测试。加密 ZIP 已验证读取、编辑和错误密码处理。自动测试还覆盖普通、固实及加密 RAR5 样本，以及 macOS 生成的 ISO/Joliet 样本、中文路径和符号链接跳过；其他格式和场景仍需测试。
+
+本开源项目的 macOS 构建不使用 Apple 开发者证书签名，也不进行 Apple 公证。应用使用的是不代表开发者身份的临时（ad-hoc）签名；安装包和卸载包均未签名，macOS 可能阻止打开。
+
+可在安装了 Xcode 命令行工具和 Rust 1.93 或更高版本的 Mac 上尝试构建双架构应用：
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -176,15 +189,54 @@ bash installer/macos/build.sh
 open dist/macos/Hx6Zip.app
 ```
 
-应用使用临时签名，未经过 Apple 公证，不适合直接发布。可尝试安装 Finder“快速操作”（当前尚未在 Mac 上验证）：
+如需用于本机速度测试的安装包，先退出仓库构建目录中的 Hx6Zip，再运行：
+
+```sh
+bash installer/macos/package-local.sh
+```
+
+输出为 `dist/macos/Hx6Zip-<版本>-macos-local.pkg`，安装到启动磁盘的 `/Applications/Hx6Zip.app` 并需要管理员授权。安装前请退出正在运行的 Hx6Zip。安装时会为当前登录的控制台用户添加 Finder 快速操作；无登录用户或发现不相同的同名操作时会报告失败，不覆盖现有操作。应用采用临时签名，安装包未签名、未公证，可能被 macOS 拦截，仅供本地测试。
+
+同一命令还生成 `dist/macos/Hx6Zip-<版本>-macos-uninstall.pkg`。运行卸载包并授权后，它删除 `/Applications/Hx6Zip.app` 和当前登录用户未修改的 Hx6Zip 快速操作，保留用户配置；其他用户的快速操作不会删除。卸载前请退出应用；同名操作已修改、应用标识不符或签名损坏时会停止。卸载包也未签名、未公证，仅供本地测试。直接将应用移到废纸篓不会清理快速操作。
+
+已在 Mac 上验证读取和解压由官方 7-Zip 生成的 Windows 7z 自解压包，未执行该自解压程序。如需重跑该可选测试，将官方 `7z` 加入 `PATH`，并将 `HX6ZIP_7ZIP_SFX_MODULE` 设为官方 `7zCon.sfx` 的绝对路径：
+
+```sh
+HX6ZIP_7ZIP_SFX_MODULE=/path/to/7zCon.sfx cargo test --test sfx_archives real_7zip_sfx_is_read_without_executing_it -- --ignored
+```
+
+已在 Mac 上使用独立 Python Brotli 和 Zstandard 编解码器验证单文件及 TAR 的双向互通，覆盖空文件、超过 1 MiB 的二进制内容和中文路径。安装这两个 Python 模块后，可运行：
+
+```sh
+HX6ZIP_INTEROP_PYTHON=/path/to/python3 cargo test --test archive_workflows python_brotli_and_zstandard_interoperate_in_both_directions -- --ignored
+```
+
+自动测试还覆盖各压缩流及压缩 TAR 的截断错误，以及 GZIP、LZIP 校验和错误；并非所有格式都提供校验和。
+
+已验证系统生成的 PAX 扩展 TAR 可通过 `.pax` 文件名读取中文长文件名；这不代表支持所有 PAX 元数据或特殊文件类型。
+已验证 macOS `pax` 生成的 newc 和校验和 CPIO 可浏览及解压，包括中文路径和选择性解压。
+
+还已验证创建和读取各含 100,001 个目录项的 ZIP 和 7z 压缩包。
+
+已验证与 macOS `ditto` 的普通 ZIP 双向互通，包括中文路径和空目录。在 macOS 上，未标记编码的 Unix 来源 ZIP 文件名若是有效 UTF-8，会优先按 UTF-8 解码，以兼容 `ditto`；少数恰好也是有效 UTF-8 的旧式 CP437 名称可能显示不同。
+
+对 `ditto` 打包的自定义扩展属性样本，Hx6Zip 将 `__MACOSX` 中的 AppleDouble 数据作为普通文件解压，不会自动恢复属性；资源分支尚未验证。包含符号链接的 ZIP 可以单独选择普通文件解压，但选择链接或包含链接的目录、以及解压全部内容时仍会报错拒绝。
+
+也可手动安装 Finder“快速操作”（已验证系统服务注册，右键调用尚未验证）：
 
 ```sh
 bash installer/macos/install-finder-actions.sh "/path/to/Hx6Zip.app"
 ```
 
-安装后从 Finder 右键的“快速操作”或“服务”中选择 Hx6Zip 操作。移动应用后，先在 `~/Library/Services` 中移除之前安装的 Hx6Zip 操作，再重新安装；脚本不会覆盖已有的同名操作。
+安装后从 Finder 右键的“快速操作”或“服务”中选择 Hx6Zip 操作。移动应用后，先在 `~/Library/Services` 中移除之前安装的 Hx6Zip 操作，再重新安装；脚本不会覆盖不同的同名操作。
 
-从压缩包拖出使用 macOS 文件承诺：拖放完成后才向目标位置解压，支持多选、文件夹和密码提示。目标程序须支持文件承诺；目标已存在时不会覆盖。拖放进行时请保持 Hx6Zip 打开；安全模式可能在目标附近创建临时事务文件。该功能尚未在 Mac 上验证。
+快速操作包含简体中文和英文名称资源；用户已确认一台简体中文 Mac 上的菜单显示正常，其他语言的显示仍需验证。旧版已安装的操作需要移除后重新安装才能更新翻译。
+
+应用已声明支持的压缩包文件类型，可供 Finder 的“打开方式”使用，不主动更改现有默认应用。已在一台 Mac 上验证 ZIP 和 7z 的系统注册及原默认程序不变；Finder 实际打开事件仍需验证。多选文件或窗口忙碌时会启动其他 Hx6Zip 实例。
+
+自动测试覆盖窗口创建前排队的打开事件，以及模拟启动程序时各快速操作的参数和错误处理；这不能代替 Finder 界面的实机测试。
+
+从压缩包拖出使用 macOS 文件承诺：拖放完成后才向目标位置解压，支持多选、文件夹和密码提示。目标程序须支持文件承诺；目标已存在时不会覆盖。拖放进行时请保持 Hx6Zip 打开；安全模式可能在目标附近创建临时事务文件。ZIP 文件、空文件夹、取消拖放和 Finder 同名文件处理已在 Apple Silicon Mac 上初步验证。
 
 建议在 Mac 上验证：单文件及多选拖出、文件夹与空文件夹、加密压缩包、取消拖放，以及目标同名时原文件保持不变。
 
@@ -196,7 +248,7 @@ cargo test --release --bin hx6zip compare_zip_promise_concurrency -- --ignored -
 
 ## English
 
-Hx6Zip is a Windows desktop archive manager designed for developers. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. See the [four workflow demos](#demos).
+Hx6Zip is an open-source, cross-platform desktop archive manager for developers, supporting Windows, macOS, and Linux. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. Platform integration and testing vary: macOS is still in development, and Linux has not been verified in this round of testing. See the [four workflow demos](#demos).
 
 Hx6Zip is designed for everyday project archives: optionally skip caches, frontend dependencies, version-control directories, and files locked by other processes. When dragging entries out of an archive, Hx6Zip can extract them directly to the target, reducing temporary-file and copy overhead. Actual performance varies with archive format, data, and hardware.
 
@@ -207,7 +259,11 @@ Get the Windows x64 builds from [GitHub Releases](https://github.com/mingruankej
 - [Installer (MSI)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.2/Hx6Zip-Setup-0.1.2-x64.msi)
 - [Portable version (ZIP)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.2/Hx6Zip-Portable-0.1.2-x64.zip)
 
+On macOS, follow the instructions below to build a local installer from source. No verified Linux installer is currently provided.
+
 The installer integrates with Explorer. The current MSI uses a development certificate, so Windows may show an unknown-publisher warning or request administrator approval to trust the certificate. Install only software you trust. The portable version does not register system context menus.
+
+Windows context menus use Simplified Chinese or English according to the system display language, independently of the saved in-app language setting.
 
 ### Features
 
@@ -298,7 +354,7 @@ Treat untrusted archives with caution. Restoring special links recorded in an ar
 
 ### Build from source
 
-Rust 1.93 or later is required. Build and run the GUI with:
+Rust 1.93 or later is required. On Windows, build and run the GUI with:
 
 ```powershell
 cargo build --release
@@ -314,7 +370,11 @@ wix extension add WixToolset.UI.wixext/6.0.2
 
 ### macOS (work in progress)
 
-macOS support is incomplete and has not yet been tested on a Mac. On a Mac with Xcode command line tools and Rust 1.93 or later, a universal app can be built with:
+macOS support is incomplete. Building and ZIP drag-out have been tested preliminarily on an Apple Silicon Mac, and ZIP, 7z, and TAR have been tested for interoperability in both directions with the system bsdtar. ZIP and 7z have also passed interoperability tests with official 7-Zip 26.06. Encrypted ZIP reading, editing, and incorrect-password handling have been tested. Automated tests cover normal, solid, and encrypted RAR5 samples, as well as macOS-generated ISO/Joliet samples, including Chinese paths and skipped symbolic links; other formats and scenarios still need testing.
+
+This open-source project's macOS builds are not signed with an Apple developer certificate and are not notarized. The app uses an ad-hoc signature, which does not establish a developer identity; the installer and uninstaller packages are unsigned and may be blocked by macOS.
+
+On a Mac with Xcode command line tools and Rust 1.93 or later, a universal app can be built with:
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -322,15 +382,55 @@ bash installer/macos/build.sh
 open dist/macos/Hx6Zip.app
 ```
 
-The app is ad-hoc signed and not notarized for distribution. To try the Finder quick actions (not yet verified on a Mac):
+For a local performance-testing installer, first quit Hx6Zip if it is running
+from the build directory, then run:
+
+```sh
+bash installer/macos/package-local.sh
+```
+
+The output is `dist/macos/Hx6Zip-<version>-macos-local.pkg`, which installs to
+`/Applications/Hx6Zip.app` on the startup volume and requires administrator
+authorization. Quit Hx6Zip before installing. It installs Finder quick actions
+for the logged-in console user; installation fails if no user is logged in or
+conflicting actions already exist. The app is ad-hoc signed; the installer is
+unsigned and unnotarized and may be blocked by macOS. It is for local testing only.
+
+The same command builds `dist/macos/Hx6Zip-<version>-macos-uninstall.pkg`.
+Running it with administrator authorization removes `/Applications/Hx6Zip.app`
+and the current console user's unmodified Hx6Zip quick actions, preserving user
+settings and other users' actions. Quit the app first; uninstallation stops if
+an action was modified or the app has a different identifier or invalid signature.
+The uninstaller is also unsigned and unnotarized, for local testing only. Moving
+the app to Trash does not remove quick actions.
+
+Reading and extracting a Windows 7z self-extracting archive generated by official 7-Zip has been verified on Mac without executing the archive. To rerun this optional test, put official `7z` on `PATH` and set `HX6ZIP_7ZIP_SFX_MODULE` to the absolute path of the official `7zCon.sfx`:
+
+```sh
+HX6ZIP_7ZIP_SFX_MODULE=/path/to/7zCon.sfx cargo test --test sfx_archives real_7zip_sfx_is_read_without_executing_it -- --ignored
+```
+
+Creating and reading ZIP and 7z archives containing 100,001 directory entries each has also been verified.
+
+Ordinary ZIP archives have been tested in both directions with macOS `ditto`, including Chinese paths and empty directories. On macOS, unflagged ZIP filenames from Unix systems are interpreted as UTF-8 when valid, for `ditto` compatibility; rare legacy CP437 names that also form valid UTF-8 may display differently.
+
+In a `ditto` sample with a custom extended attribute, Hx6Zip extracts AppleDouble data under `__MACOSX` as ordinary files without restoring the attribute. Resource forks have not been tested. Ordinary files can be selected for extraction from a ZIP containing symbolic links, but selecting a link or its containing directory, or extracting the entire archive, still fails.
+
+To install Finder quick actions manually (service registration has been verified, but invocation from Finder has not):
 
 ```sh
 bash installer/macos/install-finder-actions.sh "/path/to/Hx6Zip.app"
 ```
 
-Choose an Hx6Zip action from Finder's **Quick Actions** or **Services** menu. If the app moves, remove the previously installed Hx6Zip workflows from `~/Library/Services` before reinstalling; the installer does not overwrite existing workflows.
+Choose an Hx6Zip action from Finder's **Quick Actions** or **Services** menu. If the app moves, remove the previously installed Hx6Zip workflows from `~/Library/Services` before reinstalling; the installer does not overwrite different workflows with the same names.
 
-Drag-out uses macOS file promises: selected files and folders are extracted only after the drop, with password prompts when needed. The destination app must support file promises, and existing targets are not overwritten. Keep Hx6Zip open during the operation; safe mode may create temporary transaction files near the destination. This feature has not yet been tested on a Mac.
+Quick actions include Simplified Chinese and English name resources. A user confirmed the menu display on a Simplified Chinese Mac; other languages still need verification. Previously installed workflows must be removed and reinstalled to update the translations.
+
+The app declares supported archive types for Finder's **Open With** without actively changing existing defaults. ZIP and 7z registration and unchanged existing defaults have been verified on one Mac; actual Finder open events still need verification. Multiple selections and requests while a window is busy launch additional Hx6Zip instances.
+
+Automated tests cover open events queued before window creation and quick-action arguments and errors with a mocked launcher; they do not replace testing in Finder itself.
+
+Drag-out uses macOS file promises: selected files and folders are extracted only after the drop, with password prompts when needed. The destination app must support file promises, and existing targets are not overwritten. Keep Hx6Zip open during the operation; safe mode may create temporary transaction files near the destination. ZIP files, empty folders, drag cancellation, and Finder's handling of name collisions have been tested preliminarily on an Apple Silicon Mac.
 
 On a Mac, check single and multiple files, folders and empty folders, encrypted archives, drag cancellation, and preservation of existing targets.
 

@@ -24,6 +24,7 @@ use super::{
         Tracker, check_target, checked_metadata, collision_key, copy_stream, ensure_directory,
         ensure_root, extraction_metadata, persist_temp, safe_relative_path,
     },
+    cpio::read_cpio_entries,
     inspect::{inspect_sevenzip, inspect_zip},
     iso::{IsoExtent, read_iso},
     other::{inspect_other, open_stream, read_tar_entries},
@@ -157,9 +158,10 @@ pub fn smart_destination(info: &ArchiveInfo, base: &Path) -> Result<PathBuf> {
     let mut roots = HashSet::new();
     for entry in &info.entries {
         if matches!(info.format, ArchiveKind::Zip | ArchiveKind::SevenZip)
-            && entry
+            && (entry
                 .name
                 .eq_ignore_ascii_case(super::special::MANIFEST_NAME)
+                || entry.name.eq_ignore_ascii_case(super::ignored::REPORT_NAME))
         {
             continue;
         }
@@ -1107,9 +1109,6 @@ fn plan_entries(
     let mut all = Vec::with_capacity(info.entries.len());
     let mut names = HashSet::new();
     for entry in &info.entries {
-        if entry.unsupported_kind && !info.skips_iso_symlink(entry) {
-            bail!("不支持解压符号链接或特殊条目：{}", entry.name);
-        }
         let relative = safe_relative_path(&entry.name)?;
         if !names.insert(collision_key(&relative)) {
             bail!("压缩包包含重复或冲突的路径：{}", entry.name);
@@ -1138,6 +1137,12 @@ fn plan_entries(
     });
     let mut plan = Vec::new();
     for item in selected_entries {
+        if item.entry.unsupported_kind && !info.skips_iso_symlink(&item.entry) {
+            if info.format == ArchiveKind::Cpio {
+                bail!("不支持解压 CPIO 硬链接、符号链接或特殊条目：{}", item.entry.name);
+            }
+            bail!("不支持解压符号链接或特殊条目：{}", item.entry.name);
+        }
         if info.skips_iso_symlink(&item.entry) {
             control.warn(format!("已跳过 ISO 符号链接：{}", item.entry.name));
         } else {
@@ -1950,7 +1955,7 @@ fn extract_other(
                 bail!("压缩包在打开后发生了变化，请重新打开后再解压");
             }
         }
-        ArchiveKind::Tar(compression) => {
+        ArchiveKind::Tar(_) | ArchiveKind::Cpio => {
             prepare_directories(root, plan, control)?;
             let by_index: HashMap<_, _> =
                 plan.iter().map(|item| (item.entry.index, item)).collect();
@@ -1961,7 +1966,7 @@ fn extract_other(
                 control,
                 plan.len() >= 16,
                 |writers| {
-                    read_tar_entries(&mut file, compression, control, |entry, input| {
+                    let mut visit = |entry: &ArchiveEntry, input: &mut dyn Read| {
                         if info.entries.get(entry.index) != Some(entry) {
                             bail!("压缩包在打开后发生了变化，请重新打开后再解压");
                         }
@@ -1991,7 +1996,14 @@ fn extract_other(
                             }
                         }
                         Ok(())
-                    })
+                    };
+                    match info.format {
+                        ArchiveKind::Tar(compression) => {
+                            read_tar_entries(&mut file, compression, control, &mut visit)
+                        }
+                        ArchiveKind::Cpio => read_cpio_entries(&mut file, control, &mut visit),
+                        _ => unreachable!(),
+                    }
                 },
             )?;
             if count != info.entries.len() {

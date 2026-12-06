@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api_client_ui;
+#[cfg(target_os = "macos")]
+mod macos_open;
 mod ui;
 #[cfg(windows)]
 mod window_icon;
@@ -66,6 +68,10 @@ fn main() {
                 | hx6zip::cli::StartupAction::Split { .. }
         )
     );
+    let create_setup = matches!(
+        initial_action,
+        Some(hx6zip::cli::StartupAction::ConfigureCreate { .. })
+    );
     let title = match &initial_action {
         Some(hx6zip::cli::StartupAction::CreateEach { .. }) => {
             format!(
@@ -115,9 +121,20 @@ fn main() {
         }
         _ => "Hx6Zip".to_owned(),
     };
-    application().with_assets(assets::Assets).run(move |cx| {
+    #[cfg(target_os = "macos")]
+    let (open_sender, open_receiver) = async_channel::unbounded();
+    let application = application().with_assets(assets::Assets);
+    #[cfg(target_os = "macos")]
+    application.on_open_urls(move |urls| {
+        if let Err(error) = open_sender.try_send(urls) {
+            eprintln!("无法接收 Finder 打开文件请求：{error}");
+        }
+    });
+    application.run(move |cx| {
         init(cx);
-        let dimensions = if setup {
+        let dimensions = if create_setup {
+            size(px(680.0), px(620.0))
+        } else if setup {
             size(px(680.0), px(520.0))
         } else if compact {
             size(px(640.0), px(410.0))
@@ -127,7 +144,9 @@ fn main() {
         let bounds = Bounds::centered(None, dimensions, cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(if setup {
+            window_min_size: Some(if create_setup {
+                size(px(600.0), px(580.0))
+            } else if setup {
                 size(px(600.0), px(480.0))
             } else if compact {
                 size(px(560.0), px(390.0))
@@ -145,6 +164,8 @@ fn main() {
             #[cfg(windows)]
             window_icon::set_window_icon(window).expect("无法设置 Hx6Zip 窗口图标");
             let view = cx.new(|cx| ui::AppView::new(window, cx));
+            #[cfg(target_os = "macos")]
+            view.update(cx, |_, cx| ui::AppView::receive_finder_urls(open_receiver, cx));
             let weak_view = view.downgrade();
             window.on_window_should_close(cx, move |_, cx| {
                 weak_view

@@ -213,6 +213,29 @@ fn archives_are_interoperable_with_7zip_in_both_directions() {
 
     for extension in ["zip", "7z"] {
         let archive = directory.path().join(format!("external.{extension}"));
+        let reference_output = format!("external-reference-{extension}");
+        run_7z(
+            directory.path(),
+            &[
+                "x",
+                "-pHx6Zip-interop-test",
+                &format!("-o{reference_output}"),
+                archive.file_name().unwrap().to_str().unwrap(),
+            ],
+        );
+        let reference_time = fs::metadata(
+            directory
+                .path()
+                .join(reference_output)
+                .join("input/nested/alpha.txt"),
+        )
+        .unwrap()
+        .modified()
+        .unwrap();
+        assert_eq!(
+            reference_time.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs(),
+            modified.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs()
+        );
         let info = inspect_archive(&archive, Some(PASSWORD), &JobControl::default()).unwrap();
         let destination = directory.path().join(format!("output-{extension}"));
         extract_archive(
@@ -235,11 +258,7 @@ fn archives_are_interoperable_with_7zip_in_both_directions() {
                 .unwrap()
                 .modified()
                 .unwrap(),
-            if extension == "zip" {
-                zip_modified
-            } else {
-                modified
-            },
+            reference_time,
             "{extension} timestamp when extracted by Hx6Zip"
         );
         assert_eq!(

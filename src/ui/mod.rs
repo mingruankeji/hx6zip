@@ -33,13 +33,23 @@ use gpui_kit::{
     *,
 };
 use hx6zip::archive::{
-    ArchiveFormat, ArchiveInfo, ArchiveTree, CancellationToken, Cancelled, CreateOptions,
+    ArchiveFormat, ArchiveInfo, ArchiveKind, ArchiveTree, CancellationToken, Cancelled, CreateOptions,
     ExtractOptions, IntegrityMode, JobControl, Progress, SUPPORTED_EXTENSIONS, SevenZipMode,
     SourceFilters, create_archive, create_archive_auto, create_archives_separately,
     inspect_archive, smart_destination,
 };
 use localization::{Language, owned_text, text};
 use progress::{CompressionTiming, is_verification};
+
+#[cfg(target_os = "macos")]
+fn finder_open_error(message: String) {
+    let language = settings::load_language();
+    rfd::MessageDialog::new()
+        .set_title(text(language, "Hx6Zip 错误"))
+        .set_description(message)
+        .set_level(rfd::MessageLevel::Error)
+        .show();
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Page {
@@ -421,6 +431,55 @@ impl AppView {
         self.start_job("正在准备合并…", JobKind::Merge, cx, move |control| {
             hx6zip::archive::merge_files(&sources, &control).map(JobOutput::FileProcessed)
         });
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn receive_finder_urls(
+        receiver: async_channel::Receiver<Vec<String>>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |view, cx| {
+            while let Ok(urls) = receiver.recv().await {
+                let paths = match crate::macos_open::file_paths(&urls) {
+                    Ok(paths) => paths,
+                    Err(error) => {
+                        finder_open_error(format!("{error:#}"));
+                        continue;
+                    }
+                };
+                let mut use_existing_window = true;
+                for path in paths {
+                    let opened = use_existing_window
+                        && view
+                            .update(cx, |this, cx| {
+                                if this.running.is_some()
+                                    || this.shell_setup.is_some()
+                                    || this.shell_progress
+                                {
+                                    return false;
+                                }
+                                this.open_path(path.clone(), cx);
+                                true
+                            })
+                            .unwrap_or(false);
+                    use_existing_window = false;
+                    if !opened {
+                        let result = std::env::current_exe()
+                            .context("无法确定 Hx6Zip 程序路径")
+                            .and_then(|executable| {
+                                std::process::Command::new(executable)
+                                    .arg(&path)
+                                    .spawn()
+                                    .context("无法打开压缩包")
+                            });
+                        if let Err(error) = result {
+                            finder_open_error(format!("{}: {error:#}", path.display()));
+                        }
+                    }
+                }
+            }
+        })
+        .detach();
     }
 
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -838,7 +897,28 @@ impl AppView {
                 added += 1;
             }
         }
+        self.refresh_compressed_destination();
         self.set_status(format!("已添加 {added} 个源文件或文件夹。"), false, cx);
+    }
+
+    fn refresh_compressed_destination(&mut self) {
+        let ArchiveFormat::Compressed(_) = self.format else {
+            return;
+        };
+        let Some(path) = self.destination.as_mut() else {
+            return;
+        };
+        if self.sources.is_empty() {
+            return;
+        }
+        let needs_tar = hx6zip::cli::compressed_sources_need_tar(&self.sources);
+        let has_tar = matches!(ArchiveKind::from_path(path), Ok(ArchiveKind::Tar(_)));
+        if needs_tar != has_tar
+            && let Ok(suggested) = hx6zip::cli::automatic_archive_path(&self.sources, self.format)
+            && let Some(name) = suggested.file_name()
+        {
+            path.set_file_name(name);
+        }
     }
 
     fn choose_files(&mut self, cx: &mut Context<Self>) {
@@ -854,7 +934,10 @@ impl AppView {
     }
 
     fn choose_destination(&mut self, cx: &mut Context<Self>) {
-        let default_name = format!("archive.{}", self.format.extension());
+        let default_name = hx6zip::cli::automatic_archive_path(&self.sources, self.format)
+            .ok()
+            .and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| format!("archive.{}", self.format.extension()));
         let mut dialog = rfd::FileDialog::new()
             .set_title("保存压缩包")
             .add_filter("压缩包", &[self.format.extension()]);
@@ -875,10 +958,24 @@ impl AppView {
         }
         if let Some(mut path) = dialog.save_file() {
             if path.extension().is_none() {
-                path.set_extension(self.format.extension());
+                let mut name = path.file_name().unwrap_or_default().to_os_string();
+                if matches!(self.format, ArchiveFormat::Compressed(_))
+                    && hx6zip::cli::compressed_sources_need_tar(&self.sources)
+                {
+                    name.push(".tar");
+                }
+                name.push(format!(".{}", self.format.extension()));
+                path.set_file_name(name);
             }
             match ArchiveFormat::from_path(&path) {
-                Ok(format) if format == self.format => {
+                Ok(format) if format == self.format
+                    && (!matches!(format, ArchiveFormat::Compressed(_))
+                        || matches!(ArchiveKind::from_path(&path), Ok(ArchiveKind::Tar(_)))
+                            == hx6zip::cli::compressed_sources_need_tar(&self.sources)
+                        || (self.sources.len() == 1
+                            && self.sources[0].is_file()
+                            && self.sources[0].extension().is_some_and(|ext| ext.eq_ignore_ascii_case("tar"))
+                            && matches!(ArchiveKind::from_path(&path), Ok(ArchiveKind::Tar(_))))) => {
                     self.destination = Some(path);
                     cx.notify();
                 }
@@ -902,7 +999,14 @@ impl AppView {
         self.format = format;
         self.sevenzip_mode = SevenZipMode::Fast;
         if let Some(path) = &mut self.destination {
-            path.set_extension(format.extension());
+            if matches!(format, ArchiveFormat::Compressed(_))
+                && let Ok(suggested) = hx6zip::cli::automatic_archive_path(&self.sources, format)
+                && let Some(name) = suggested.file_name()
+            {
+                path.set_file_name(name);
+            } else {
+                path.set_extension(format.extension());
+            }
         }
         cx.notify();
     }
@@ -916,8 +1020,8 @@ impl AppView {
     fn create(&mut self, cx: &mut Context<Self>) {
         let password = Self::password(&self.create_password, cx);
         let confirmation = Self::password(&self.confirm_password, cx);
-        if self.format == ArchiveFormat::Tar && (password.is_some() || confirmation.is_some()) {
-            self.set_status("TAR 格式不支持加密，请清除密码后重试。", true, cx);
+        if !self.format.supports_encryption() && (password.is_some() || confirmation.is_some()) {
+            self.set_status("所选格式不支持加密，请清除密码后重试。", true, cx);
             return;
         }
         if password != confirmation {
@@ -1782,6 +1886,56 @@ mod tests {
 
     use super::{JobEvent, ProgressDispatch};
 
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn finder_open_event_queued_before_window_opens_archive(cx: &mut gpui_kit::TestAppContext) {
+        use super::AppView;
+        use gpui_kit::{base::Root, *};
+        use hx6zip::archive::{ArchiveFormat, CreateOptions, JobControl, create_archive};
+
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("内容.txt");
+        std::fs::write(&source, "Finder test").unwrap();
+        let archive = temp.path().join("资料 a.zip");
+        create_archive(
+            &CreateOptions {
+                sources: vec![source],
+                destination: archive.clone(),
+                format: ArchiveFormat::Zip,
+                password: None,
+                overwrite: false,
+            },
+            &JobControl::default(),
+        )
+        .unwrap();
+        let (sender, receiver) = async_channel::unbounded();
+        sender
+            .try_send(vec![url::Url::from_file_path(&archive).unwrap().to_string()])
+            .unwrap();
+        cx.update(gpui_kit::init);
+        let (root, cx) = cx.add_window_view(move |window, cx| {
+            let view = cx.new(|cx| AppView::new(window, cx));
+            view.update(cx, |_, cx| AppView::receive_finder_urls(receiver, cx));
+            Root::new(view, window, cx)
+        });
+        let view = root.read_with(cx, |root, _| {
+            root.view().clone().downcast::<AppView>().unwrap()
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            cx.run_until_parked();
+            if view.read_with(cx, |app, _| app.archive.is_some() || app.status_is_error) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "Finder open event timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        view.read_with(cx, |app, _| {
+            assert!(!app.status_is_error, "{}", app.status);
+            assert_eq!(app.archive.as_ref().unwrap().path, archive);
+        });
+    }
+
     #[gpui_kit::test]
     fn sevenzip_modes_select_fast_by_default_and_can_switch_to_high_compression(
         cx: &mut gpui_kit::TestAppContext,
@@ -1818,6 +1972,86 @@ mod tests {
             assert_eq!(app.sevenzip_mode, SevenZipMode::Fast);
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    #[gpui_kit::test]
+    fn compressed_format_updates_destination_for_single_and_multiple_sources(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::{AppView, Page};
+        use gpui_kit::{base::Root, *};
+        use hx6zip::archive::{ArchiveFormat, CompressedFormat};
+
+        let temp = tempfile::tempdir().unwrap();
+        let first = temp.path().join("first.txt");
+        let second = temp.path().join("second.txt");
+        std::fs::write(&first, "first").unwrap();
+        std::fs::write(&second, "second").unwrap();
+        cx.update(gpui_kit::init);
+        let (root, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| AppView::new(window, cx));
+            Root::new(view, window, cx)
+        });
+        let view = root.read_with(cx, |root, _| {
+            root.view().clone().downcast::<AppView>().unwrap()
+        });
+        view.update(cx, |app, cx| {
+            app.configure_create_from_sources(vec![first.clone()], cx);
+            app.set_format(ArchiveFormat::Compressed(CompressedFormat::Gzip), cx);
+            assert_eq!(app.destination.as_ref().unwrap().file_name().unwrap(), "first.txt.gz");
+            app.add_sources(vec![second.clone()], cx);
+            assert!(app.destination.as_ref().unwrap().to_string_lossy().ends_with(".tar.gz"));
+            app.sources.remove(1);
+            app.refresh_compressed_destination();
+            assert_eq!(app.destination.as_ref().unwrap().file_name().unwrap(), "first.txt.gz");
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        view.update(cx, |app, _| {
+            app.shell_setup = None;
+            app.page = Page::Create;
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    #[gpui_kit::test]
+    fn compressed_creation_rejects_password_in_both_creation_workflows(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::{AppView, Page};
+        use gpui_kit::{base::Root, *};
+        use hx6zip::archive::{ArchiveFormat, CompressedFormat};
+
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("input.txt");
+        std::fs::write(&source, b"input").unwrap();
+        cx.update(gpui_kit::init);
+        let (root, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| AppView::new(window, cx));
+            Root::new(view, window, cx)
+        });
+        let view = root.read_with(cx, |root, _| {
+            root.view().clone().downcast::<AppView>().unwrap()
+        });
+        cx.update(|window, cx| {
+            view.update(cx, |app, cx| {
+                for shell in [false, true] {
+                    app.configure_create_from_sources(vec![source.clone()], cx);
+                    app.set_format(ArchiveFormat::Compressed(CompressedFormat::Gzip), cx);
+                    if !shell {
+                        app.shell_setup = None;
+                        app.page = Page::Create;
+                    }
+                    app.create_password
+                        .update(cx, |input, cx| input.set_value("secret", window, cx));
+                    app.confirm_password
+                        .update(cx, |input, cx| input.set_value("secret", window, cx));
+                    app.create(cx);
+                    assert!(app.status_is_error);
+                    assert!(app.running.is_none());
+                    assert!(!app.destination.as_ref().unwrap().exists());
+                }
+            });
+        });
     }
 
     #[test]
@@ -1994,7 +2228,11 @@ mod tests {
                 },
                 cx,
             );
-            assert!(app.status.contains("拖放已结束"));
+            if cfg!(target_os = "macos") {
+                assert!(app.status.contains("拖放解压已完成"));
+            } else {
+                assert!(app.status.contains("拖放已结束"));
+            }
             assert!(app.running.is_none());
             app.shell_progress = true;
             app.close_requested = true;

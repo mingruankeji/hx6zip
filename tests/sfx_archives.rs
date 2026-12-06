@@ -231,18 +231,25 @@ fn sevenzip_scan_checks_prefix_limit_false_signatures_and_cancellation() {
 }
 
 #[test]
-#[ignore = "requires 7-Zip on PATH; creates but never executes a real SFX"]
+#[ignore = "requires 7-Zip and an SFX module; creates but never executes a real SFX"]
 fn real_7zip_sfx_is_read_without_executing_it() {
     let directory = TempDir::new().unwrap();
     fs::write(directory.path().join("payload.txt"), b"real SFX payload").unwrap();
+    let mut sfx_option = std::ffi::OsString::from("-sfx");
+    if let Some(module) = std::env::var_os("HX6ZIP_7ZIP_SFX_MODULE") {
+        sfx_option.push(module);
+    }
     let result = std::process::Command::new("7z")
         .current_dir(directory.path())
-        .args(["a", "-sfx", "sample.exe", "payload.txt"])
+        .arg("a")
+        .arg(sfx_option)
+        .args(["sample.exe", "payload.txt"])
         .output()
         .unwrap();
     assert!(
         result.status.success(),
-        "{}",
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
     let path = directory.path().join("sample.exe");

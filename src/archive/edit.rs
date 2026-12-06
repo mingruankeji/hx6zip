@@ -155,7 +155,7 @@ pub fn editable_format(info: &ArchiveInfo) -> Result<ArchiveFormat> {
             header.starts_with(b"PK\x03\x04") || header.starts_with(b"PK\x05\x06")
         }
         ArchiveFormat::SevenZip => header == *b"7z\xbc\xaf\x27\x1c",
-        ArchiveFormat::Tar => false,
+        ArchiveFormat::Tar | ArchiveFormat::Compressed(_) => false,
     };
     if !ordinary {
         bail!("自解压文件只支持浏览和解压，不能修改");

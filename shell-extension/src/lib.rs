@@ -30,7 +30,7 @@ use windows::{
                 IEnumExplorerCommand_Impl, IExplorerCommand, IExplorerCommand_Impl,
                 IShellItemArray, SHStrDupW,
             },
-            WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},
+            WindowsAndMessaging::{LoadStringW, MB_ICONERROR, MB_OK, MessageBoxW},
         },
     },
     core::{BOOL, Error, GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref, implement, w},
@@ -99,21 +99,45 @@ impl Kind {
         }
     }
 
-    fn title(self) -> PCWSTR {
+    fn title_resource(self) -> Option<u32> {
         match self {
-            Self::Root => w!("Hx6Zip"),
-            Self::Zip => w!("创建 ZIP 压缩包"),
-            Self::SevenZip => w!("创建 7z 压缩包"),
-            Self::Open => w!("打开和解压"),
-            Self::ExtractHere => w!("解压到当前文件夹"),
-            Self::ExtractFolder => w!("解压到压缩文件名文件夹"),
-            Self::AddToArchive => w!("添加到压缩文件"),
-            Self::ExtractTo => w!("解压到"),
-            Self::Split => w!("分割文件"),
-            Self::Merge => w!("合并文件"),
-            Self::EachZip => w!("压缩每个到单独的压缩包中"),
+            Self::Root => None,
+            Self::Zip => Some(101),
+            Self::SevenZip => Some(102),
+            Self::Open => Some(103),
+            Self::ExtractHere => Some(104),
+            Self::ExtractFolder => Some(105),
+            Self::AddToArchive => Some(106),
+            Self::ExtractTo => Some(107),
+            Self::Split => Some(108),
+            Self::Merge => Some(109),
+            Self::EachZip => Some(110),
         }
     }
+}
+
+fn menu_text(resource: u32) -> windows::core::Result<String> {
+    let module = MODULE.load(Ordering::SeqCst);
+    if module == 0 {
+        return Err(Error::new(E_FAIL, "无法定位 Hx6Zip 右键菜单模块"));
+    }
+    let mut buffer = [0u16; 512];
+    let length = unsafe {
+        LoadStringW(
+            Some(HINSTANCE(module as *mut c_void)),
+            resource,
+            PWSTR(buffer.as_mut_ptr()),
+            buffer.len() as i32,
+        )
+    };
+    if length <= 0 || length as usize >= buffer.len() - 1 {
+        return Err(Error::new(
+            E_FAIL,
+            format!("无法读取右键菜单文本资源 {resource}"),
+        ));
+    }
+    String::from_utf16(&buffer[..length as usize])
+        .map_err(|error| Error::new(E_FAIL, format!("右键菜单文本无效：{error}")))
 }
 
 fn executable_path() -> Result<PathBuf> {
@@ -170,14 +194,19 @@ impl IExplorerCommand_Impl for ExplorerCommand_Impl {
                 && let Some(stem) = hx6zip_shell_protocol::archive_stem(&paths[0])
             {
                 let name = stem.to_string_lossy();
-                let title: Vec<_> = format!("解压到「{name}」文件夹")
+                let title: Vec<_> = menu_text(111)?
+                    .replace("{name}", &name)
                     .encode_utf16()
                     .chain(Some(0))
                     .collect();
                 return unsafe { SHStrDupW(PCWSTR(title.as_ptr())) };
             }
         }
-        unsafe { SHStrDupW(self.kind.title()) }
+        let Some(resource) = self.kind.title_resource() else {
+            return unsafe { SHStrDupW(w!("Hx6Zip")) };
+        };
+        let title: Vec<_> = menu_text(resource)?.encode_utf16().chain(Some(0)).collect();
+        unsafe { SHStrDupW(PCWSTR(title.as_ptr())) }
     }
 
     fn GetIcon(&self, _: Ref<'_, IShellItemArray>) -> windows::core::Result<PWSTR> {

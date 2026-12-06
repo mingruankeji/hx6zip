@@ -78,7 +78,7 @@ fn descriptor(image: &mut [u8], sector: usize, kind: u8, root: u32, table: u32) 
     descriptor[0] = kind;
     descriptor[1..7].copy_from_slice(b"CD001\x01");
     descriptor[8..72].fill(b' ');
-    descriptor[40..49].copy_from_slice(b"HX6ZIP_TEST");
+    descriptor[40..51].copy_from_slice(b"HX6ZIP_TEST");
     both_u32(descriptor, 80, 40);
     if kind == 2 {
         descriptor[88..91].copy_from_slice(b"%/E");
@@ -213,6 +213,68 @@ fn options(destination: &Path) -> ExtractOptions {
         selected: None,
         overwrite: false,
     }
+}
+
+#[test]
+fn joliet_with_susp_preserves_unicode_and_link_metadata() {
+    let temp = TempDir::new().unwrap();
+    let mut image = sample(Names::Joliet);
+    let sp = b"SP\x07\x01\xbe\xef\x00";
+    image[ROOT * SECTOR..(ROOT + 1) * SECTOR].fill(0);
+    directory(
+        &mut image,
+        ROOT,
+        &[record(&[0], ROOT as u32, SECTOR as u32, 2, sp)],
+    );
+    let apple = b"AA\x0e\x02\0\0\0\0\0\0\0\0\0\0";
+    let mut link = apple.to_vec();
+    link.extend_from_slice(b"SL\x04\x01");
+    image[30 * SECTOR..31 * SECTOR].fill(0);
+    directory(
+        &mut image,
+        30,
+        &[
+            record(&[0], 30, SECTOR as u32, 2, sp),
+            record(&[1], 30, SECTOR as u32, 2, &[]),
+            record(&joliet("资料"), 31, SECTOR as u32, 2, apple),
+            record(&joliet("链接;1"), 26, 5, 0, &link),
+        ],
+    );
+    let path = save(&temp, "joliet-susp.iso", &image);
+    let info = inspect_archive(&path, None, &JobControl::default()).unwrap();
+    assert!(info.entries.iter().any(|entry| entry.name == "资料/内文.txt"));
+    let link_entry = info.entries.iter().find(|entry| entry.name == "链接").unwrap();
+    assert!(info.skips_iso_symlink(link_entry));
+    let destination = temp.path().join("output");
+    extract_archive(&info, &options(&destination), &JobControl::default()).unwrap();
+    assert_eq!(fs::read(destination.join("资料/内文.txt")).unwrap(), b"beta");
+    assert!(!destination.join("链接").exists());
+
+    let link_record = find_record(&image, 30, &joliet("链接;1"), 0);
+    let system_use = 33 + image[link_record + 32] as usize
+        + usize::from(image[link_record + 32] % 2 == 0);
+    image[link_record + system_use + apple.len() + 3] = 2;
+    let invalid = save(&temp, "bad-link-version.iso", &image);
+    assert!(inspect_archive(&invalid, None, &JobControl::default()).is_err());
+}
+
+#[test]
+fn joliet_without_susp_keeps_primary_rock_ridge_metadata() {
+    let temp = TempDir::new().unwrap();
+    let mut image = sample(Names::Joliet);
+    image[ROOT * SECTOR..(ROOT + 1) * SECTOR].fill(0);
+    directory(
+        &mut image,
+        ROOT,
+        &[
+            record(&[0], ROOT as u32, SECTOR as u32, 2, b"SP\x07\x01\xbe\xef\x00"),
+            record(b"LINK;1", 26, 5, 0, b"SL\x04\x01"),
+        ],
+    );
+    let path = save(&temp, "primary-susp.iso", &image);
+    let info = inspect_archive(&path, None, &JobControl::default()).unwrap();
+    let entry = info.entries.iter().find(|entry| entry.name == "LINK").unwrap();
+    assert!(info.skips_iso_symlink(entry));
 }
 
 fn find_record(image: &[u8], sector: usize, name: &[u8], occurrence: usize) -> usize {

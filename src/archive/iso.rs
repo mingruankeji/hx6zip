@@ -94,18 +94,31 @@ pub(super) fn read_iso(
             && root_dot.size == primary.size,
         "ISO 根目录记录无效"
     );
-    let has_rock_ridge = rock_ridge::has_sp_entry(&root_dot.system_use);
+    let primary_has_susp = rock_ridge::has_sp_entry(&root_dot.system_use);
+    let (root, image_size, use_joliet, root_system_use) = if let Some((joliet, joliet_size)) = joliet {
+        let sector = read_sector(file, u64::from(joliet.lba), joliet_size)?;
+        let dot = parse_record(&sector, 0)?;
+        ensure!(
+            dot.name_bytes == [0]
+                && dot.is_dir()
+                && dot.lba == joliet.lba
+                && dot.size == joliet.size,
+            "ISO 根目录记录无效"
+        );
+        // Prefer Unicode names only when the selected tree retains SUSP metadata.
+        if !primary_has_susp || rock_ridge::has_sp_entry(&dot.system_use) {
+            (joliet, joliet_size, true, dot.system_use)
+        } else {
+            (primary, primary_size, false, root_dot.system_use)
+        }
+    } else {
+        (primary, primary_size, false, root_dot.system_use)
+    };
+    let has_rock_ridge = rock_ridge::has_sp_entry(&root_system_use);
     let susp_skip = if has_rock_ridge {
-        rock_ridge::sp_skip(&root_dot.system_use)
+        rock_ridge::sp_skip(&root_system_use)
     } else {
         0
-    };
-    let (root, image_size, use_joliet) = if has_rock_ridge {
-        (primary, primary_size, false)
-    } else if let Some((joliet, joliet_size)) = joliet {
-        (joliet, joliet_size, true)
-    } else {
-        (primary, primary_size, false)
     };
 
     let mut entries = Vec::new();
@@ -494,7 +507,10 @@ fn expand_susp(
             "ISO Rock Ridge 元数据长度无效"
         );
         let entry = &data[offset..offset + length];
-        ensure!(entry[3] == 1, "不支持此 ISO Rock Ridge 元数据版本");
+        let signature = &entry[..2];
+        if matches!(signature, b"ST" | b"CE" | b"NM" | b"SL" | b"PX" | b"CL" | b"PL" | b"RE") {
+            ensure!(entry[3] == 1, "不支持此 ISO Rock Ridge 元数据版本");
+        }
         if &entry[..2] == b"ST" {
             break;
         }

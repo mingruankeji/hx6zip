@@ -21,8 +21,8 @@ use walkdir::WalkDir;
 use zip::{AesMode, CompressionMethod, ZipArchive, ZipWriter, write::FullFileOptions};
 
 use super::{
-    ArchiveFormat, Cancelled, Compression, CreateOptions, IO_BUFFER_SIZE, IntegrityMode,
-    JobControl, SevenZipMode,
+    ArchiveFormat, ArchiveKind, Cancelled, CompressedFormat, Compression, CreateOptions,
+    IO_BUFFER_SIZE, IntegrityMode, JobControl, SevenZipMode,
     common::{
         Tracker, TrackingReader, checked_metadata, collision_key, copy_stream,
         followed_source_metadata, is_link_or_reparse, is_locked_file_error, persist_temp,
@@ -118,7 +118,7 @@ pub fn create_archives_separately(
     Ok(outputs)
 }
 
-fn numbered_path(base: &Path, index: u64) -> PathBuf {
+fn numbered_path(base: &Path, index: u64, compressed_tar: bool) -> PathBuf {
     if index == 0 {
         return base.to_path_buf();
     }
@@ -126,15 +126,30 @@ fn numbered_path(base: &Path, index: u64) -> PathBuf {
         .file_stem()
         .expect("validated archive filename")
         .to_os_string();
-    name.push(format!(" ({index})."));
+    if compressed_tar {
+        let name_text = name.to_string_lossy();
+        if let Some(stem) = name_text.strip_suffix(".tar") {
+            name = stem.into();
+        }
+    }
+    name.push(format!(" ({index})"));
+    if compressed_tar {
+        name.push(".tar");
+    }
+    name.push(".");
     name.push(base.extension().expect("validated archive extension"));
     base.with_file_name(name)
 }
 
-fn next_available_path(base: &Path, index: &mut u64, control: &JobControl) -> Result<PathBuf> {
+fn next_available_path(
+    base: &Path,
+    index: &mut u64,
+    compressed_tar: bool,
+    control: &JobControl,
+) -> Result<PathBuf> {
     loop {
         control.check_cancelled()?;
-        let path = numbered_path(base, *index);
+        let path = numbered_path(base, *index, compressed_tar);
         match fs::symlink_metadata(&path) {
             Ok(_) => *index = index.checked_add(1).context("压缩包重名序号溢出")?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(path),
@@ -163,16 +178,33 @@ fn create_archive_impl(
     if options.sources.is_empty() && !allow_empty {
         bail!("请先选择要压缩的文件或文件夹");
     }
-    if options.format == ArchiveFormat::Tar
+    if !options.format.supports_encryption()
         && options
             .password
             .as_deref()
             .is_some_and(|password| !password.is_empty())
     {
-        bail!("TAR 格式不支持加密");
+        bail!("所选格式不支持加密");
     }
     if ArchiveFormat::from_path(&options.destination)? != options.format {
         bail!("目标文件扩展名与压缩格式不一致");
+    }
+    let compressed_tar = crate::cli::compressed_sources_need_tar(&options.sources);
+    if let ArchiveFormat::Compressed(format) = options.format {
+        let expected = if compressed_tar {
+            ArchiveKind::Tar(format.compression())
+        } else {
+            ArchiveKind::Stream(format.compression())
+        };
+        let actual = ArchiveKind::from_path(&options.destination)?;
+        let source_is_tar = !compressed_tar
+            && options.sources[0]
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("tar"))
+            && actual == ArchiveKind::Tar(format.compression());
+        if actual != expected && !source_is_tar {
+            bail!("单文件需要压缩流扩展名，文件夹或多个文件需要 .tar.压缩格式 扩展名");
+        }
     }
     let parent = options
         .destination
@@ -191,7 +223,12 @@ fn create_archive_impl(
     let base = parent.join(file_name);
     let mut index = 0;
     let mut destination = if auto_name {
-        next_available_path(&base, &mut index, control)?
+        next_available_path(
+            &base,
+            &mut index,
+            matches!(options.format, ArchiveFormat::Compressed(_)) && compressed_tar,
+            control,
+        )?
     } else {
         base.clone()
     };
@@ -213,6 +250,15 @@ fn create_archive_impl(
         .context("无法在目标文件夹中创建临时压缩包")?;
     let (mut sources, special_entries, ignored_records) =
         collect_sources(&options.sources, &destination, work.path(), control)?;
+    if matches!(options.format, ArchiveFormat::Compressed(_))
+        && !compressed_tar
+        && (sources.len() != 1
+            || sources[0].is_directory
+            || !special_entries.is_empty()
+            || !ignored_records.is_empty())
+    {
+        bail!("单文件压缩流无法保存特殊或被忽略项目，请使用 TAR 压缩包");
+    }
     let ordinary_source_count = sources.len();
     if !special_entries.is_empty() {
         let reserved = MANIFEST_NAME.to_ascii_lowercase();
@@ -267,7 +313,12 @@ fn create_archive_impl(
     let total = sources.iter().try_fold(0u64, |sum, source| {
         sum.checked_add(source.size).context("源文件总大小溢出")
     })?;
-    let mut tracker = Tracker::new(control, "正在压缩", total);
+    let operation = if matches!(options.format, ArchiveFormat::Compressed(_)) && compressed_tar {
+        "正在打包 TAR"
+    } else {
+        "正在压缩"
+    };
+    let mut tracker = Tracker::new(control, operation, total);
     tracker.set_archive_size(0);
     let mut temporary =
         NamedTempFile::new_in(work.path()).context("无法在目标文件夹中创建临时压缩包")?;
@@ -278,6 +329,9 @@ fn create_archive_impl(
             write_sevenzip(&mut temporary, &sources, options, control, &mut tracker)?
         }
         ArchiveFormat::Tar => write_tar(&mut temporary, &sources, control, &mut tracker)?,
+        ArchiveFormat::Compressed(format) => write_compressed(
+            &mut temporary, &sources, format, compressed_tar, control, &mut tracker,
+        )?,
     }
     tracker.finish()?;
     temporary
@@ -285,7 +339,7 @@ fn create_archive_impl(
         .sync_all()
         .context("无法保存压缩包数据")?;
     if control.integrity() == IntegrityMode::Safe {
-        verify_created_archive(&temporary, &sources, options, control)?;
+        verify_created_archive(&temporary, &sources, options, compressed_tar, control)?;
         let (fresh, fresh_special, fresh_ignored) =
             collect_sources(&options.sources, &destination, work.path(), control)?;
         let original_names = sources[..ordinary_source_count]
@@ -317,7 +371,12 @@ fn create_archive_impl(
                 Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
                     temporary = error.file;
                     index = index.checked_add(1).context("压缩包重名序号溢出")?;
-                    destination = next_available_path(&base, &mut index, control)?;
+                    destination = next_available_path(
+                        &base,
+                        &mut index,
+                        matches!(options.format, ArchiveFormat::Compressed(_)) && compressed_tar,
+                        control,
+                    )?;
                 }
                 Err(error) => {
                     return Err(error.error)
@@ -335,6 +394,7 @@ fn verify_created_archive(
     temporary: &NamedTempFile,
     sources: &[Source],
     options: &CreateOptions,
+    compressed_tar: bool,
     control: &JobControl,
 ) -> Result<()> {
     let total = sources.iter().try_fold(0u64, |sum, source| {
@@ -427,6 +487,17 @@ fn verify_created_archive(
             control,
             |entry, input| verify(&entry.name, entry.is_directory, entry.size, input),
         )?,
+        ArchiveFormat::Compressed(format) if compressed_tar => super::other::read_tar_entries(
+            &mut file,
+            format.compression(),
+            control,
+            |entry, input| verify(&entry.name, entry.is_directory, entry.size, input),
+        )?,
+        ArchiveFormat::Compressed(format) => {
+            let source = &sources[0];
+            let mut input = super::other::open_stream(file, format.compression(), control)?;
+            verify(&source.name, false, source.size, &mut input)?;
+        }
     }
     if seen.len() != sources.len() {
         bail!("压缩包缺少源文件条目，未生成压缩包");
@@ -491,6 +562,100 @@ fn write_tar(
         .context("无法写入 TAR 压缩包")?
         .flush()
         .context("无法刷新 TAR 压缩包")?;
+    Ok(())
+}
+
+fn write_compressed<'a>(
+    temporary: &mut NamedTempFile,
+    sources: &[Source],
+    format: CompressedFormat,
+    tar: bool,
+    control: &'a JobControl,
+    tracker: &mut Tracker<'a>,
+) -> Result<()> {
+    let spool = if tar {
+        let parent = temporary.path().parent().context("无法确定临时文件夹")?;
+        let mut spool = NamedTempFile::new_in(parent).context("无法创建临时 TAR 文件")?;
+        write_tar(&mut spool, sources, control, tracker)?;
+        tracker.finish()?;
+        Some(spool)
+    } else {
+        None
+    };
+    let (file, size) = if let Some(spool) = &spool {
+        (
+            spool.reopen().context("无法读取临时 TAR 文件")?,
+            spool.as_file().metadata()?.len(),
+        )
+    } else {
+        let source = &sources[0];
+        tracker.start_file(&source.name)?;
+        validate_source(source)?;
+        (
+            File::open(&source.path)
+                .with_context(|| format!("无法打开源文件 {}", source.path.display()))?,
+            source.size,
+        )
+    };
+    if tar {
+        *tracker = Tracker::new(control, "正在压缩", size);
+        tracker.start_file("TAR")?;
+    }
+    tracker.set_archive_size(0);
+    let tracker = Mutex::new(tracker);
+    let mut input = TrackingReader {
+        file: BufReader::with_capacity(IO_BUFFER_SIZE, file),
+        expected: size,
+        read: 0,
+        control,
+        advance: |bytes| advance_tracker(&tracker, bytes),
+    };
+    let output = BufWriter::with_capacity(IO_BUFFER_SIZE, temporary.as_file_mut());
+    let mut output = ArchiveSizeWriter::new(output, &tracker);
+    match format {
+        CompressedFormat::Gzip => {
+            let mut writer =
+                flate2::write::GzEncoder::new(&mut output, flate2::Compression::default());
+            io::copy(&mut input, &mut writer).context("无法写入 GZIP 文件")?;
+            writer.finish().context("无法完成 GZIP 文件")?;
+        }
+        CompressedFormat::Bzip2 => {
+            let mut writer =
+                bzip2::write::BzEncoder::new(&mut output, bzip2::Compression::default());
+            io::copy(&mut input, &mut writer).context("无法写入 BZIP2 文件")?;
+            writer.finish().context("无法完成 BZIP2 文件")?;
+        }
+        CompressedFormat::Xz => {
+            let mut writer =
+                lzma_rust2::XzWriter::new(&mut output, lzma_rust2::XzOptions::default())
+                    .context("无法初始化 XZ 编码器")?;
+            io::copy(&mut input, &mut writer).context("无法写入 XZ 文件")?;
+            writer.finish().context("无法完成 XZ 文件")?;
+        }
+        CompressedFormat::Zstd => {
+            let mut writer = zstd::stream::write::Encoder::new(&mut output, 0)
+                .context("无法初始化 Zstandard 编码器")?;
+            io::copy(&mut input, &mut writer).context("无法写入 Zstandard 文件")?;
+            writer.finish().context("无法完成 Zstandard 文件")?;
+        }
+        CompressedFormat::Brotli => {
+            let mut params = brotli::enc::BrotliEncoderParams::default();
+            params.quality = 5;
+            brotli::BrotliCompress(&mut input, &mut output, &params)
+                .context("无法完成 Brotli 文件")?;
+        }
+        CompressedFormat::Lzip => {
+            let mut writer =
+                lzma_rust2::LzipWriter::new(&mut output, lzma_rust2::LzipOptions::default());
+            io::copy(&mut input, &mut writer).context("无法写入 LZIP 文件")?;
+            writer.finish().context("无法完成 LZIP 文件")?;
+        }
+    }
+    if input.read != size {
+        bail!("压缩输入大小与预期不符");
+    }
+    control.check_cancelled()?;
+    output.flush().context("无法刷新压缩文件")?;
     Ok(())
 }
 
@@ -2357,6 +2522,15 @@ fn sevenzip_entry(source: &Source) -> Result<SevenZipEntry> {
     let mut entry = SevenZipEntry::from_path(&source.path, source.name.clone());
     entry.is_directory = source.is_directory;
     entry.has_stream = !source.is_directory;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let mode = source.metadata.mode() & 0o170777;
+        let dos_attributes = if source.is_directory { 0x10 } else { 0x20 };
+        entry.has_windows_attributes = true;
+        // 7z stores Unix mode in the upper word and marks it with 0x8000.
+        entry.windows_attributes = (mode << 16) | 0x8000 | dos_attributes;
+    }
     let modified = source
         .metadata
         .modified()

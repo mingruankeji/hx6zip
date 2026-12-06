@@ -1,0 +1,33 @@
+#pragma code_page(65001)
+
+LANGUAGE 0x09, 0x01
+STRINGTABLE
+BEGIN
+    101 "Create ZIP archive"
+    102 "Create 7z archive"
+    103 "Open and extract"
+    104 "Extract here"
+    105 "Extract to archive name folder"
+    106 "Add to archive"
+    107 "Extract to"
+    108 "Split file"
+    109 "Merge files"
+    110 "Compress each to a separate ZIP archive"
+    111 "Extract to ""{name}"" folder"
+END
+
+LANGUAGE 0x04, 0x02
+STRINGTABLE
+BEGIN
+    101 "创建 ZIP 压缩包"
+    102 "创建 7z 压缩包"
+    103 "打开和解压"
+    104 "解压到当前文件夹"
+    105 "解压到压缩文件名文件夹"
+    106 "添加到压缩文件"
+    107 "解压到"
+    108 "分割文件"
+    109 "合并文件"
+    110 "压缩每个到单独的压缩包中"
+    111 "解压到「{name}」文件夹"
+END

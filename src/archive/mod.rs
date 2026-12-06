@@ -1,4 +1,5 @@
 mod common;
+mod cpio;
 mod create;
 mod edit;
 mod extract;
@@ -39,7 +40,7 @@ pub use password::PasswordPrompt;
 pub use volumes::{merge_files, split_file};
 pub use zip_drag::{ZipDragReader, ZipDragSource};
 
-/// Entry limit for CAB, ISO, RAR, and TAR; ZIP and 7z have no fixed entry limit.
+/// Entry limit for CAB, CPIO, ISO, RAR, and TAR; ZIP and 7z have no fixed entry limit.
 pub const MAX_ARCHIVE_ENTRIES: usize = 100_000;
 const IO_BUFFER_SIZE: usize = 64 * 1024;
 const SEVENZIP_CHUNK_SIZE: u64 = 16 * 1024 * 1024;
@@ -51,6 +52,41 @@ pub enum ArchiveFormat {
     Zip,
     SevenZip,
     Tar,
+    Compressed(CompressedFormat),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CompressedFormat {
+    Gzip,
+    Bzip2,
+    Xz,
+    Zstd,
+    Brotli,
+    Lzip,
+}
+
+impl CompressedFormat {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Gzip => "gz",
+            Self::Bzip2 => "bz2",
+            Self::Xz => "xz",
+            Self::Zstd => "zst",
+            Self::Brotli => "br",
+            Self::Lzip => "lz",
+        }
+    }
+
+    fn compression(self) -> Compression {
+        match self {
+            Self::Gzip => Compression::Gzip,
+            Self::Bzip2 => Compression::Bzip2,
+            Self::Xz => Compression::Xz,
+            Self::Zstd => Compression::Zstd,
+            Self::Brotli => Compression::Brotli,
+            Self::Lzip => Compression::Lzip,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -68,6 +104,8 @@ pub enum Compression {
     Xz,
     Zstd,
     Brotli,
+    Lzip,
+    Lzma,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,6 +115,7 @@ pub enum ArchiveKind {
     Cab,
     Rar,
     Iso,
+    Cpio,
     Tar(Compression),
     Stream(Compression),
 }
@@ -89,8 +128,8 @@ impl ArchiveKind {
             .unwrap_or_default()
             .to_ascii_lowercase();
         let kind = if [
-            ".zip", ".zipx", ".jar", ".odt", ".ods", ".odp", ".odg", ".odf", ".odb", ".sxw",
-            ".sxc", ".sxi", ".sxd",
+            ".zip", ".zipx", ".jar", ".war", ".ipa", ".apk", ".appx", ".xpi", ".odt", ".ods",
+            ".odp", ".odg", ".odf", ".odb", ".sxw", ".sxc", ".sxi", ".sxd",
         ]
         .iter()
         .any(|extension| name.ends_with(extension))
@@ -104,12 +143,18 @@ impl ArchiveKind {
             Self::Rar
         } else if name.ends_with(".iso") {
             Self::Iso
+        } else if name.ends_with(".cpio") {
+            Self::Cpio
         } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
             Self::Tar(Compression::Gzip)
         } else if name.ends_with(".tar.bz2") || name.ends_with(".tbz") || name.ends_with(".tbz2") {
             Self::Tar(Compression::Bzip2)
         } else if name.ends_with(".tar.xz") || name.ends_with(".txz") {
             Self::Tar(Compression::Xz)
+        } else if name.ends_with(".tar.lz") {
+            Self::Tar(Compression::Lzip)
+        } else if name.ends_with(".tar.lzma") || name.ends_with(".tlz") {
+            Self::Tar(Compression::Lzma)
         } else if name.ends_with(".tar.zst")
             || name.ends_with(".tar.zstd")
             || name.ends_with(".tzst")
@@ -120,7 +165,7 @@ impl ArchiveKind {
             || name.ends_with(".tbr")
         {
             Self::Tar(Compression::Brotli)
-        } else if name.ends_with(".tar") {
+        } else if name.ends_with(".tar") || name.ends_with(".pax") {
             Self::Tar(Compression::None)
         } else if name.ends_with(".gz") {
             Self::Stream(Compression::Gzip)
@@ -128,6 +173,10 @@ impl ArchiveKind {
             Self::Stream(Compression::Bzip2)
         } else if name.ends_with(".xz") {
             Self::Stream(Compression::Xz)
+        } else if name.ends_with(".lz") {
+            Self::Stream(Compression::Lzip)
+        } else if name.ends_with(".lzma") {
+            Self::Stream(Compression::Lzma)
         } else if name.ends_with(".zst") || name.ends_with(".zstd") {
             Self::Stream(Compression::Zstd)
         } else if name.ends_with(".br") || name.ends_with(".brotli") {
@@ -152,7 +201,19 @@ impl ArchiveFormat {
         } else if extension.eq_ignore_ascii_case("tar") {
             Ok(Self::Tar)
         } else {
-            bail!("暂不支持此格式，请选择 ZIP、7z 或 TAR 文件")
+            for format in [
+                CompressedFormat::Gzip,
+                CompressedFormat::Bzip2,
+                CompressedFormat::Xz,
+                CompressedFormat::Zstd,
+                CompressedFormat::Brotli,
+                CompressedFormat::Lzip,
+            ] {
+                if extension.eq_ignore_ascii_case(format.extension()) {
+                    return Ok(Self::Compressed(format));
+                }
+            }
+            bail!("暂不支持此压缩格式")
         }
     }
 
@@ -161,7 +222,12 @@ impl ArchiveFormat {
             Self::Zip => "zip",
             Self::SevenZip => "7z",
             Self::Tar => "tar",
+            Self::Compressed(format) => format.extension(),
         }
+    }
+
+    pub fn supports_encryption(self) -> bool {
+        matches!(self, Self::Zip | Self::SevenZip)
     }
 }
 

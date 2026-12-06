@@ -57,6 +57,9 @@ pub fn automatic_archive_path(sources: &[PathBuf], format: ArchiveFormat) -> Res
         .file_name()
         .unwrap_or_else(|| std::ffi::OsStr::new("archive"));
     let mut name = name.to_os_string();
+    if matches!(format, ArchiveFormat::Compressed(_)) {
+        name.push(".tar");
+    }
     name.push(format!(".{}", format.extension()));
     Ok(parent.join(name))
 }
@@ -65,6 +68,11 @@ pub fn default_archive_path(source: &Path, format: ArchiveFormat) -> Option<Path
     let file_name = source.file_name()?.to_str()?;
     let parent = source.parent()?;
     let mut destination = parent.join(file_name);
+    if matches!(format, ArchiveFormat::Compressed(_)) {
+        let suffix = if source.is_file() { "" } else { ".tar" };
+        destination.set_file_name(format!("{file_name}{suffix}.{}", format.extension()));
+        return Some(destination);
+    }
     if source
         .extension()
         .and_then(|extension| extension.to_str())
@@ -74,7 +82,12 @@ pub fn default_archive_path(source: &Path, format: ArchiveFormat) -> Option<Path
     } else {
         destination.set_extension(format.extension());
     }
+
     Some(destination)
+}
+
+pub fn compressed_sources_need_tar(sources: &[PathBuf]) -> bool {
+    sources.len() != 1 || !sources[0].is_file()
 }
 
 pub fn parse_startup_action(args: impl Iterator<Item = OsString>) -> Result<Option<StartupAction>> {
@@ -375,11 +388,10 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_startup_action(["x".into(), r"C:\archives\project.7z".into()].into_iter())
-                .unwrap(),
+            parse_startup_action(["x".into(), "archives/project.7z".into()].into_iter()).unwrap(),
             Some(StartupAction::ExtractTo {
-                archive: r"C:\archives\project.7z".into(),
-                destination: r"C:\archives".into(),
+                archive: "archives/project.7z".into(),
+                destination: "archives".into(),
                 entries: vec![],
             })
         );

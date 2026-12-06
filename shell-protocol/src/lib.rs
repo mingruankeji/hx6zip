@@ -1,7 +1,8 @@
 pub const SUPPORTED_EXTENSIONS: &[&str] = &[
-    "zip", "zipx", "jar", "odt", "ods", "odp", "odg", "odf", "odb", "sxw", "sxc", "sxi", "sxd",
-    "7z", "cab", "rar", "iso", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "zst",
-    "zstd", "tzst", "br", "brotli", "tbr",
+    "zip", "zipx", "jar", "war", "ipa", "apk", "appx", "xpi", "odt", "ods", "odp", "odg",
+    "odf", "odb", "sxw", "sxc", "sxi", "sxd", "7z", "cab", "rar", "iso", "cpio", "tar", "pax", "gz", "tgz",
+    "bz2", "tbz", "tbz2", "xz", "txz", "lz", "tlz", "lzma", "zst", "zstd", "tzst", "br",
+    "brotli", "tbr",
 ];
 
 // Keep the traditional menu's Hx6ZipArchiveFilter in sync; the test below checks it.
@@ -153,7 +154,7 @@ pub fn archive_stem(path: &std::path::Path) -> Option<&std::ffi::OsStr> {
         .extension()
         .and_then(|value| value.to_str())
         .is_some_and(|extension| {
-            ["gz", "bz2", "xz", "zst", "zstd", "br", "brotli"]
+            ["gz", "bz2", "xz", "lz", "lzma", "zst", "zstd", "br", "brotli"]
                 .iter()
                 .any(|suffix| extension.eq_ignore_ascii_case(suffix))
         })

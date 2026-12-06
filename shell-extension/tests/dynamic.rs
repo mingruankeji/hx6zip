@@ -14,6 +14,7 @@ use tempfile::TempDir;
 use windows::{
     Win32::{
         Foundation::{FreeLibrary, HMODULE, S_FALSE, S_OK},
+        Globalization::{GetThreadUILanguage, SetThreadUILanguage},
         System::{
             Com::{
                 COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
@@ -23,7 +24,7 @@ use windows::{
         },
         UI::Shell::{
             Common::ITEMIDLIST, ECS_ENABLED, ECS_HIDDEN, IExplorerCommand, IShellItemArray,
-            SHCreateShellItemArrayFromIDLists, SHParseDisplayName,
+            SHCreateShellItemArrayFromIDLists, SHLoadIndirectString, SHParseDisplayName,
         },
     },
     core::{GUID, HRESULT, HSTRING, Interface, PCWSTR, s},
@@ -35,13 +36,13 @@ const ROOT_ID: GUID = GUID::from_u128(0x15c13c8a_46d2_45e3_9d26_82518fe73d50);
 fn installer_registers_single_archive_quick_extraction_commands() {
     let installer = include_str!(r"..\..\installer\Package.wxs");
     for (key, flag, title) in [
-        ("04.ExtractHere", "--extract-here", "解压到当前文件夹"),
+        ("04.ExtractHere", "--extract-here", 104),
         (
             "05.ExtractFolder",
             "--extract-folder",
-            "解压到压缩文件名文件夹",
+            105,
         ),
-        ("07.ExtractTo", "--extract-to", "解压到"),
+        ("07.ExtractTo", "--extract-to", 107),
     ] {
         let key = format!(r#"Key="Software\Classes\AllFilesystemObjects\shell\Hx6Zip\shell\{key}">"#);
         let section = installer
@@ -51,7 +52,7 @@ fn installer_registers_single_archive_quick_extraction_commands() {
             .split("</RegistryKey>")
             .next()
             .unwrap();
-        assert!(section.contains(&format!(r#"Value="{title}""#)));
+        assert!(section.contains(&format!(r#"Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-{title}""#)));
         assert!(section.contains(r#"Name="MultiSelectModel" Value="Single""#));
         assert!(section.contains(&format!("{flag} &quot;%1&quot;")));
         assert!(section.contains(r#"Name="AppliesTo" Value="$(var.Hx6ZipArchiveFilter)""#));
@@ -214,9 +215,11 @@ fn actual_dll_activates_filters_and_invokes_real_shell_selections() {
         assert_eq!(fetched, 10);
         let each = commands[9].as_ref().unwrap();
         let title = each.GetTitle(None).unwrap();
-        assert_eq!(
-            PCWSTR(title.0).to_string().unwrap(),
-            "压缩每个到单独的压缩包中"
+        let title_text = PCWSTR(title.0).to_string().unwrap();
+        assert!(
+            title_text == "压缩每个到单独的压缩包中"
+                || title_text == "Compress each to a separate ZIP archive",
+            "{title_text}"
         );
         CoTaskMemFree(Some(title.0.cast()));
         let open = commands[2].as_ref().unwrap();
@@ -228,6 +231,38 @@ fn actual_dll_activates_filters_and_invokes_real_shell_selections() {
         fs::write(&text, b"plain").unwrap();
         fs::create_dir(&folder).unwrap();
         let archive_selection = selection(&[&archive]);
+        let previous_language = GetThreadUILanguage();
+        for (language, titles, folder_expected) in [
+            (0x0804, [
+                "创建 ZIP 压缩包", "创建 7z 压缩包", "打开和解压", "解压到当前文件夹",
+                "解压到压缩文件名文件夹", "添加到压缩文件", "解压到", "分割文件", "合并文件",
+                "压缩每个到单独的压缩包中",
+            ], "解压到「资料」文件夹"),
+            (0x0409, [
+                "Create ZIP archive", "Create 7z archive", "Open and extract", "Extract here",
+                "Extract to archive name folder", "Add to archive", "Extract to", "Split file",
+                "Merge files", "Compress each to a separate ZIP archive",
+            ], "Extract to \"资料\" folder"),
+        ] {
+            assert_eq!(SetThreadUILanguage(language), language);
+            for (index, expected) in titles.into_iter().enumerate() {
+                let title = commands[index].as_ref().unwrap().GetTitle(None).unwrap();
+                let text = PCWSTR(title.0).to_string().unwrap();
+                CoTaskMemFree(Some(title.0.cast()));
+                assert_eq!(text, expected);
+                let indirect = HSTRING::from(format!("@{},-{}", dll.display(), 101 + index));
+                let mut buffer = [0u16; 512];
+                SHLoadIndirectString(&indirect, &mut buffer, None).unwrap();
+                let end = buffer.iter().position(|character| *character == 0).unwrap();
+                assert_eq!(String::from_utf16(&buffer[..end]).unwrap(), expected);
+            }
+            let folder_command = commands[4].as_ref().unwrap();
+            let title = folder_command.GetTitle(&archive_selection).unwrap();
+            let text = PCWSTR(title.0).to_string().unwrap();
+            CoTaskMemFree(Some(title.0.cast()));
+            assert_eq!(text, folder_expected);
+        }
+        SetThreadUILanguage(previous_language);
         let text_selection = selection(&[&text]);
         let folder_selection = selection(&[&folder]);
         let multi_selection = selection(&[&archive, &text]);
@@ -349,16 +384,12 @@ fn actual_dll_activates_filters_and_invokes_real_shell_selections() {
             let title = extract.GetTitle(&archive_selection).unwrap();
             let text = PCWSTR(title.0).to_string().unwrap();
             CoTaskMemFree(Some(title.0.cast()));
-            assert_eq!(
-                text,
-                if index == 3 {
-                    "解压到当前文件夹"
-                } else if index == 4 {
-                    "解压到「资料」文件夹"
-                } else {
-                    "解压到"
-                }
-            );
+            let expected = match index {
+                3 => ["解压到当前文件夹", "Extract here"],
+                4 => ["解压到「资料」文件夹", "Extract to \"资料\" folder"],
+                _ => ["解压到", "Extract to"],
+            };
+            assert!(expected.contains(&text.as_str()), "{text}");
             extract.Invoke(&archive_selection, None).unwrap();
             wait_for_receiver(directory.path());
             assert_eq!(

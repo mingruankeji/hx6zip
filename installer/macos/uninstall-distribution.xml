@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="1">
+    <title>卸载 Hx6Zip / Uninstall Hx6Zip</title>
+    <options customize="never" require-scripts="true" rootVolumeOnly="true"/>
+    <welcome file="uninstall-welcome.txt" mime-type="text/plain"/>
+    <choices-outline>
+        <line choice="uninstall"/>
+    </choices-outline>
+    <choice id="uninstall" visible="false">
+        <pkg-ref id="com.mingruankeji.hx6zip.uninstall"/>
+    </choice>
+    <pkg-ref id="com.mingruankeji.hx6zip.uninstall">Hx6ZipUninstallComponent.pkg</pkg-ref>
+</installer-gui-script>

@@ -70,36 +70,22 @@ static NSMutableSet<HX6DragSource *> *activeSources;
           completionHandler:(void (^)(NSError *))completionHandler {
     HX6Promise *promise = provider.userInfo;
     promise.requested = YES;
-    NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
-    __block NSError *writeError = nil;
-    __block BOOL invoked = NO;
-    NSError *coordinationError = nil;
-    [coordinator coordinateWritingItemAtURL:url
-                                   options:0
-                                     error:&coordinationError
-                                byAccessor:^(NSURL *destination) {
-        const char *path = destination.fileSystemRepresentation;
-        if (path == NULL) {
-            writeError = [NSError errorWithDomain:@"Hx6Zip" code:1
-                userInfo:@{NSLocalizedDescriptionKey: @"Unable to read the promised file path."}];
-            return;
-        }
-        invoked = YES;
-        char *error = hx6_mac_drag_write(self.context, promise.index, path);
-        if (error != NULL) {
-            NSString *message = [NSString stringWithUTF8String:error];
-            hx6_mac_drag_free_error(error);
-            writeError = [NSError errorWithDomain:@"Hx6Zip" code:1
-                userInfo:@{NSLocalizedDescriptionKey: message ?: @"Unable to extract the promised file."}];
-        }
-    }];
-    NSError *error = coordinationError ?: writeError;
-    if (!invoked) {
-        if (error == nil) {
-            error = [NSError errorWithDomain:@"Hx6Zip" code:1
-                userInfo:@{NSLocalizedDescriptionKey: @"Unable to coordinate the destination."}];
-        }
+    // NSFilePromiseReceiver already coordinates the write; nesting coordination can deadlock.
+    const char *path = url.fileSystemRepresentation;
+    if (path == NULL) {
+        NSError *error = [NSError errorWithDomain:@"Hx6Zip" code:1
+            userInfo:@{NSLocalizedDescriptionKey: @"Unable to read the promised file path."}];
         hx6_mac_drag_fail(self.context, promise.index, error.localizedDescription.UTF8String);
+        completionHandler(error);
+        return;
+    }
+    char *result = hx6_mac_drag_write(self.context, promise.index, path);
+    NSError *error = nil;
+    if (result != NULL) {
+        NSString *message = [NSString stringWithUTF8String:result];
+        hx6_mac_drag_free_error(result);
+        error = [NSError errorWithDomain:@"Hx6Zip" code:1
+            userInfo:@{NSLocalizedDescriptionKey: message ?: @"Unable to extract the promised file."}];
     }
     completionHandler(error);
 }

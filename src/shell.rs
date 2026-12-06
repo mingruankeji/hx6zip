@@ -267,7 +267,7 @@ mod tests {
             .next()
             .unwrap();
         let class = format!("{{{EACH_ZIP_COMMAND:?}}}");
-        assert!(section.contains(r#"Name="MUIVerb" Value="压缩每个到单独的压缩包中""#));
+        assert!(section.contains(r#"Name="MUIVerb" Value="@[INSTALLFOLDER]Hx6ZipShell.dll,-110""#));
         assert!(section.contains(r#"Name="MultiSelectModel" Value="Player""#));
         assert!(section.contains(r#"Key="command""#));
         assert!(section.contains(&format!(r#"Name="DelegateExecute" Value="{class}""#)));

@@ -6,6 +6,12 @@ use gpui_kit::{
 };
 use std::{fs, path::PathBuf};
 
+const SELECT_ALL_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-a"
+} else {
+    "ctrl-a"
+};
+
 struct Fixture {
     directory: PathBuf,
     store: RequestStore,
@@ -268,7 +274,7 @@ fn folder_creation_rename_and_delete_update_entire_subtree(cx: &mut TestAppConte
     });
     fixture.interact(cx, |window, cx| {
         window.click("folder-name", cx);
-        window.press("ctrl-a", cx);
+        window.press(SELECT_ALL_KEY, cx);
         window.input("Members", cx);
         window.click("save-folder", cx);
         window.find("folder-Api/Members/Child");
@@ -375,7 +381,7 @@ fn request_menu_rename_saves_and_delete_can_cancel_or_reset_last_request(cx: &mu
     fixture.menu(cx, &target, "重命名");
     fixture.interact(cx, |window, cx| {
         window.click(format!("request-name-{id}"), cx);
-        window.press("ctrl-a", cx);
+        window.press(SELECT_ALL_KEY, cx);
         window.input("Renamed", cx);
         window.click(format!("save-rename-{id}"), cx);
     });
@@ -436,7 +442,7 @@ fn request_menu_save_failure_keeps_rename_and_delete_pending(cx: &mut TestAppCon
     fixture.menu(cx, &target, "重命名");
     fixture.interact(cx, |window, cx| {
         window.click(format!("request-name-{id}"), cx);
-        window.press("ctrl-a", cx);
+        window.press(SELECT_ALL_KEY, cx);
         window.input("Renamed", cx);
         window.click(format!("save-rename-{id}"), cx);
     });
@@ -588,7 +594,7 @@ fn body_type_auth_and_settings_tabs_persist_request_options(cx: &mut TestAppCont
     });
     fixture.interact(cx, |window, cx| {
         window.click("setting-timeout", cx);
-        window.press("ctrl-a", cx);
+        window.press(SELECT_ALL_KEY, cx);
         window.input("5000", cx);
         window.click("setting-follow-redirects", cx);
         window.click("setting-verify-tls", cx);

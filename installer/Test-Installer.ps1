@@ -122,13 +122,12 @@ $currentComponents = @(Read-MsiRows $database 'SELECT `Component`,`ComponentId`,
 $registry = @(Read-MsiRows $database 'SELECT `Root`,`Key`,`Name`,`Value` FROM `Registry`' 4)
 $eachZipKey = 'Software\Classes\AllFilesystemObjects\shell\Hx6Zip\shell\10.CreateEachZip'
 $eachZipClass = '{F4774D42-41E4-4AC8-B964-9A37688AE104}'
-$eachZipTitle = [string]::new([char[]]@(0x538B, 0x7F29, 0x6BCF, 0x4E2A, 0x5230, 0x5355,
-    0x72EC, 0x7684, 0x538B, 0x7F29, 0x5305, 0x4E2D))
+$eachZipTitle = '@[INSTALLFOLDER]Hx6ZipShell.dll,-110'
 $title = @($registry | Where-Object {
     $_.Values[0] -eq '1' -and $_.Values[1] -eq $eachZipKey -and
     $_.Values[2] -eq 'MUIVerb' -and $_.Values[3] -eq $eachZipTitle
 })
-Assert-Installer ($title.Count -eq 1) 'Separate ZIP traditional menu has the expected Unicode title'
+Assert-Installer ($title.Count -eq 1) 'Separate ZIP traditional menu references the localized title'
 $model = @($registry | Where-Object {
     $_.Values[0] -eq '1' -and $_.Values[1] -eq $eachZipKey -and
     $_.Values[2] -eq 'MultiSelectModel' -and $_.Values[3] -eq 'Player'
@@ -252,7 +251,7 @@ try {
     $installedMenu = Get-ItemProperty -LiteralPath $installedMenuKey
     $installedCommand = Get-ItemProperty -LiteralPath "$installedMenuKey\command"
     Assert-Installer ($null -eq $installedMenu.PSObject.Properties['ExplorerCommandHandler'] -and
-        $installedMenu.MUIVerb -eq $eachZipTitle -and $installedMenu.MultiSelectModel -eq 'Player' -and
+        $installedMenu.MUIVerb -eq "@$(Join-Path $installFolder 'Hx6ZipShell.dll'),-110" -and $installedMenu.MultiSelectModel -eq 'Player' -and
         $installedCommand.DelegateExecute -eq $eachZipClass) 'Same-version upgrade replaces the legacy handler with the working delegate'
 
     Invoke-TestMsi @('/i', "`"$previousPath`"") (Join-Path $work '06-downgrade.log') -ExpectFailure

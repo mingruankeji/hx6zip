@@ -3,6 +3,7 @@ use alloc::vec::Vec;
 use super::{HEADER_SIZE, LzipHeader, LzipTrailer, TRAILER_SIZE, read_some};
 use crate::{
     CountingReader, LzmaReader, Read, Result, StickyError, crc::Crc32, error_invalid_data,
+    error_out_of_memory, lzma_reader::{get_memory_usage, speculation_memory_usage},
 };
 
 /// A single-threaded LZIP decompressor.
@@ -15,6 +16,7 @@ pub struct LzipReader<R> {
     current_header: Option<LzipHeader>,
     finished: bool,
     single_member: bool,
+    mem_limit_kb: u32,
     failure: Option<StickyError>,
     trailer_buf: Vec<u8>,
     crc_digest: Option<Crc32>,
@@ -106,6 +108,11 @@ impl<R> LzipReader<R> {
 impl<R: Read> LzipReader<R> {
     /// Create a new LZIP reader.
     pub fn new(inner: R) -> Self {
+        Self::new_mem_limit(inner, u32::MAX)
+    }
+
+    /// Create a reader with a per-member decoder memory limit in KiB.
+    pub fn new_mem_limit(inner: R, mem_limit_kb: u32) -> Self {
         Self {
             inner: Some(MemberInput {
                 reader: inner,
@@ -116,6 +123,7 @@ impl<R: Read> LzipReader<R> {
             current_header: None,
             finished: false,
             single_member: false,
+            mem_limit_kb,
             failure: None,
             trailer_buf: Vec::with_capacity(TRAILER_SIZE),
             crc_digest: None,
@@ -159,6 +167,22 @@ impl<R: Read> LzipReader<R> {
                 return Err(error);
             }
         };
+
+        let memory = get_memory_usage(header.dict_size, 3, 0)
+            .map(|usage| usage.saturating_add(speculation_memory_usage(3, 0)));
+        let memory = match memory {
+            Ok(memory) => memory,
+            Err(error) => {
+                reader.restore(header_bytes.to_vec());
+                self.inner = Some(reader);
+                return Err(error);
+            }
+        };
+        if self.mem_limit_kb < memory {
+            reader.restore(header_bytes.to_vec());
+            self.inner = Some(reader);
+            return Err(error_out_of_memory("needed memory too big for mem_limit_kb"));
+        }
 
         let counting_reader = CountingReader::new(reader);
 

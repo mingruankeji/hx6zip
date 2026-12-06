@@ -18,7 +18,7 @@ use super::{
     localization::{owned_text, text},
     progress::{countdown_seconds, format_duration},
 };
-use hx6zip::archive::{ArchiveFormat, IntegrityMode, SevenZipMode};
+use hx6zip::archive::{ArchiveFormat, CompressedFormat, IntegrityMode, SevenZipMode};
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -132,6 +132,32 @@ impl Render for AppView {
 }
 
 impl AppView {
+    fn compressed_format_buttons(&self, busy: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let formats = [
+            ("format-gzip", "GZIP", CompressedFormat::Gzip),
+            ("format-bzip2", "BZIP2", CompressedFormat::Bzip2),
+            ("format-xz", "XZ", CompressedFormat::Xz),
+            ("format-zstd", "Zstandard", CompressedFormat::Zstd),
+            ("format-brotli", "Brotli", CompressedFormat::Brotli),
+            ("format-lzip", "LZIP", CompressedFormat::Lzip),
+        ];
+        div().flex().flex_col().gap(px(8.0)).children(
+            formats.chunks(3).map(|row| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(div().w(px(76.0)))
+                    .children(row.iter().map(|&(id, label, compression)| {
+                        let format = ArchiveFormat::Compressed(compression);
+                        format_button(id, label, self.format == format)
+                            .disabled(busy)
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_format(format, cx)))
+                    }))
+            }),
+        )
+    }
+
     fn render_split_setup(&self, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
@@ -330,6 +356,15 @@ impl AppView {
                                         |this, _, _, cx| this.set_format(ArchiveFormat::Tar, cx),
                                     )),
                                 ),
+                        )
+                    })
+                    .when(is_create, |element| {
+                        element.child(self.compressed_format_buttons(false, cx))
+                    })
+                    .when(is_create && matches!(self.format, ArchiveFormat::Compressed(_)), |element| {
+                        element.child(
+                            div().pl(px(86.0)).text_size(px(11.0)).text_color(palette.muted)
+                                .child(text(self.language, "单文件直接压缩；文件夹或多个文件先打包 TAR。所选格式不支持加密。")),
                         )
                     })
                     .child(
@@ -781,7 +816,7 @@ impl AppView {
             ),
             Page::Create => (
                 text(self.language, "创建压缩包"),
-                text(self.language, "将文件和文件夹整理为 ZIP 或 7z"),
+                text(self.language, "将文件和文件夹整理为压缩包"),
             ),
             Page::Settings => (
                 text(self.language, "设置"),
@@ -1624,6 +1659,7 @@ impl AppView {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if index < this.sources.len() {
                                     this.sources.remove(index);
+                                    this.refresh_compressed_destination();
                                     cx.notify();
                                 }
                             })),
@@ -1803,6 +1839,13 @@ impl AppView {
                                         ),
                                     ),
                             )
+                            .child(self.compressed_format_buttons(busy, cx))
+                            .when(matches!(self.format, ArchiveFormat::Compressed(_)), |element| {
+                                element.child(
+                                    div().pl(px(86.0)).text_size(px(11.0)).text_color(palette.muted)
+                                        .child(text(self.language, "单文件直接压缩；文件夹或多个文件先打包 TAR。所选格式不支持加密。")),
+                                )
+                            })
                             .child(
                                 div()
                                     .flex()
@@ -1869,8 +1912,8 @@ impl AppView {
                                     .pl(px(86.0))
                                     .text_size(px(11.0))
                                     .text_color(palette.muted)
-                                    .child(if self.format == ArchiveFormat::Tar {
-                                        text(self.language, "TAR 格式不支持加密。")
+                                    .child(if !self.format.supports_encryption() {
+                                        text(self.language, "所选格式不支持加密。")
                                     } else {
                                         text(
                                             self.language,

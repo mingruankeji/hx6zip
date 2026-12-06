@@ -582,6 +582,13 @@ fn central_header_to_zip_file_inner<R: Read>(
     };
 
     let (version_made_by, system) = System::extract_bytes(version_made_by);
+    // macOS ditto writes UTF-8 names without the language encoding flag.
+    #[cfg(target_os = "macos")]
+    let file_name = if !is_utf8 && system == System::Unix {
+        std::str::from_utf8(&file_name_raw).map_or(file_name, |name| name.into())
+    } else {
+        file_name
+    };
     // Construct the result
     let mut result = ZipFileData {
         system,

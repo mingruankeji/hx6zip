@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Hx6Zip - Compress to ZIP</key><string>Hx6Zip - Compress to ZIP</string>
+    <key>Hx6Zip - Compress to 7z</key><string>Hx6Zip - Compress to 7z</string>
+    <key>Hx6Zip - Compress each to ZIP</key><string>Hx6Zip - Compress each to ZIP</string>
+    <key>Hx6Zip - Add to archive</key><string>Hx6Zip - Add to archive</string>
+    <key>Hx6Zip - Extract here</key><string>Hx6Zip - Extract here</string>
+    <key>Hx6Zip - Extract to folder</key><string>Hx6Zip - Extract to folder</string>
+    <key>Hx6Zip - Choose extraction folder</key><string>Hx6Zip - Choose extraction folder</string>
+    <key>Hx6Zip - Split file</key><string>Hx6Zip - Split file</string>
+    <key>Hx6Zip - Merge files</key><string>Hx6Zip - Merge files</string>
+</dict>
+</plist>
