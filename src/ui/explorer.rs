@@ -20,7 +20,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{AppView, Page, format_size};
+use super::{AppView, Language, Page, format_size, text};
 use hx6zip::archive::ArchiveKind;
 
 const FILE_ROW_HEIGHT: Pixels = px(36.0);
@@ -37,9 +37,9 @@ enum Location {
 }
 
 impl Location {
-    fn label(&self) -> String {
+    fn label(&self, language: Language) -> String {
         match self {
-            Self::Computer => "此电脑".to_owned(),
+            Self::Computer => text(language, "此电脑").to_owned(),
             Self::Directory(path) => path.display().to_string(),
             Self::Archive { path, directory } => {
                 format!("{}\\{}", path.display(), directory.replace('/', "\\"))
@@ -200,7 +200,7 @@ fn marquee_scroll_delta(pointer_y: Pixels, viewport: Bounds<Pixels>) -> Pixels {
     }
 }
 
-fn read_location(location: &Location) -> Result<Vec<FileEntry>> {
+fn read_location(location: &Location, language: Language) -> Result<Vec<FileEntry>> {
     let mut entries = match location {
         Location::Archive { .. } => anyhow::bail!("压缩包目录必须通过归档读取"),
         Location::Computer => {
@@ -214,7 +214,7 @@ fn read_location(location: &Location) -> Result<Vec<FileEntry>> {
             roots
                 .into_iter()
                 .map(|path| FileEntry {
-                    name: format!("本地磁盘 ({})", path.display()),
+                    name: format!("{} ({})", text(language, "本地磁盘"), path.display()),
                     path,
                     directory: true,
                     size: 0,
@@ -244,6 +244,7 @@ fn read_location(location: &Location) -> Result<Vec<FileEntry>> {
 }
 
 pub(super) struct Explorer {
+    language: Language,
     archive_tree: Option<Arc<hx6zip::archive::ArchiveTree>>,
     location: Location,
     entries: Vec<FileEntry>,
@@ -279,9 +280,11 @@ impl Explorer {
         self.request += 1;
     }
 
-    pub(super) fn new(window: &mut Window, cx: &mut Context<AppView>) -> Self {
-        let address = cx.new(|cx| InputState::new(window, cx).placeholder("输入文件夹路径"));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索当前文件夹"));
+    pub(super) fn new(window: &mut Window, cx: &mut Context<AppView>, language: Language) -> Self {
+        let address =
+            cx.new(|cx| InputState::new(window, cx).placeholder(text(language, "输入文件夹路径")));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(text(language, "搜索当前文件夹")));
         let address_subscription = cx.subscribe(&address, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.go_to_address(cx);
@@ -300,6 +303,7 @@ impl Explorer {
             }
         });
         Self {
+            language,
             archive_tree: None,
             location: Location::Computer,
             entries: Vec::new(),
@@ -329,6 +333,21 @@ impl Explorer {
             ],
             drag_origin: None,
         }
+    }
+
+    pub(super) fn set_language(
+        &mut self,
+        language: Language,
+        window: &mut Window,
+        cx: &mut Context<AppView>,
+    ) {
+        self.language = language;
+        self.address.update(cx, |input, cx| {
+            input.set_placeholder(text(language, "输入文件夹路径"), window, cx);
+        });
+        self.search.update(cx, |input, cx| {
+            input.set_placeholder(text(language, "搜索当前文件夹"), window, cx);
+        });
     }
 
     fn filter_entries(&mut self, cx: &App) {
@@ -609,7 +628,10 @@ impl AppView {
                 self.explorer.selected.clear();
                 self.explorer.filter_entries(cx);
                 self.set_status(
-                    "压缩包目录已更新。拖入添加，拖出解压；Delete 删除所选项目。",
+                    text(
+                        self.language,
+                        "压缩包目录已更新。拖入添加，拖出解压；Delete 删除所选项目。",
+                    ),
                     false,
                     cx,
                 );
@@ -620,7 +642,7 @@ impl AppView {
 
     fn choose_archive_add(&mut self, cx: &mut Context<Self>) {
         if let Some(paths) = rfd::FileDialog::new()
-            .set_title("添加到当前压缩包目录")
+            .set_title(text(self.language, "添加到当前压缩包目录"))
             .pick_files()
         {
             self.add_to_open_archive(paths, cx);
@@ -629,25 +651,34 @@ impl AppView {
 
     pub(super) fn add_to_open_archive(&mut self, sources: Vec<PathBuf>, cx: &mut Context<Self>) {
         if self.explorer.loading {
-            self.set_status("请等待当前目录加载完成。", true, cx);
+            self.set_status(text(self.language, "请等待当前目录加载完成。"), true, cx);
             return;
         }
         let (Some(info), Location::Archive { directory, .. }) =
             (&self.archive, &self.explorer.location)
         else {
-            self.set_status("请先打开压缩包。", true, cx);
+            self.set_status(text(self.language, "请先打开压缩包。"), true, cx);
             return;
         };
         let info = info.clone();
         let directory = directory.clone();
         let password = Self::password(&self.archive_password, cx);
-        self.start_job("正在检查待添加项目…", super::JobKind::Update, cx, move |control| {
+        let language = self.language;
+        self.start_job(text(language, "正在检查待添加项目…"), super::JobKind::Update, cx, move |control| {
             let conflicts = hx6zip::archive::import_conflicts(&info, &sources, &directory, &control)?;
             let overwrite = !conflicts.is_empty();
             if overwrite {
                 let preview = conflicts.iter().take(8).cloned().collect::<Vec<_>>().join("\n");
-                let result = rfd::MessageDialog::new().set_title("替换压缩包中的同名项目")
-                    .set_description(format!("存在 {} 个同名项目：\n{preview}\n\n是否全部替换？同名文件夹合并，文件/文件夹类型冲突时替换整个项目。", conflicts.len()))
+                let description = if language == Language::English {
+                    format!(
+                        "{} conflicting items exist:\n{preview}\n\nReplace all? Folders with the same name are merged. Type conflicts replace the entire item.",
+                        conflicts.len()
+                    )
+                } else {
+                    format!("存在 {} 个同名项目：\n{preview}\n\n是否全部替换？同名文件夹合并，文件/文件夹类型冲突时替换整个项目。", conflicts.len())
+                };
+                let result = rfd::MessageDialog::new().set_title(text(language, "替换压缩包中的同名项目"))
+                    .set_description(description)
                     .set_level(rfd::MessageLevel::Warning).set_buttons(rfd::MessageButtons::YesNo).show();
                 if result != rfd::MessageDialogResult::Yes { return Err(hx6zip::archive::Cancelled.into()); }
             }
@@ -660,7 +691,7 @@ impl AppView {
 
     fn delete_archive_selection(&mut self, cx: &mut Context<Self>) {
         if self.running.is_some() {
-            self.set_status("请先等待当前任务完成。", true, cx);
+            self.set_status(text(self.language, "请先等待当前任务完成。"), true, cx);
             return;
         }
         let Some(info) = &self.archive else { return };
@@ -670,15 +701,22 @@ impl AppView {
         }
         let paths = self.archive_paths();
         if paths.is_empty() {
-            self.set_status("请选择要删除的项目。", true, cx);
+            self.set_status(text(self.language, "请选择要删除的项目。"), true, cx);
             return;
         }
         if rfd::MessageDialog::new()
-            .set_title("删除压缩包中的项目")
-            .set_description(format!(
-                "永久删除所选 {} 个项目及文件夹中的全部内容？此操作不经过回收站。",
-                paths.len()
-            ))
+            .set_title(text(self.language, "删除压缩包中的项目"))
+            .set_description(if self.language == Language::English {
+                format!(
+                    "Permanently delete {} selected items and all their contents? This action does not use the Recycle Bin.",
+                    paths.len()
+                )
+            } else {
+                format!(
+                    "永久删除所选 {} 个项目及文件夹中的全部内容？此操作不经过回收站。",
+                    paths.len()
+                )
+            })
             .set_level(rfd::MessageLevel::Warning)
             .set_buttons(rfd::MessageButtons::YesNo)
             .show()
@@ -689,7 +727,7 @@ impl AppView {
         let info = info.clone();
         let password = Self::password(&self.archive_password, cx);
         self.start_job(
-            "正在删除压缩包中的项目…",
+            text(self.language, "正在删除压缩包中的项目…"),
             super::JobKind::Update,
             cx,
             move |control| {
@@ -715,7 +753,7 @@ impl AppView {
             }
         };
         let Some(destination) = rfd::FileDialog::new()
-            .set_title("解压所选项目到")
+            .set_title(text(self.language, "解压所选项目到"))
             .pick_folder()
         else {
             return;
@@ -724,7 +762,7 @@ impl AppView {
         let password = Self::password(&self.archive_password, cx);
         let dialog = self.overwrite_dialog.clone();
         self.start_job(
-            "正在解压所选项目…",
+            text(self.language, "正在解压所选项目…"),
             super::JobKind::Extract,
             cx,
             move |control| {
@@ -757,7 +795,7 @@ impl AppView {
             .replace('\\', "/");
         let password = Self::password(&self.archive_password, cx);
         self.start_job(
-            "正在提取文件的临时副本…",
+            text(self.language, "正在提取文件的临时副本…"),
             super::JobKind::Extract,
             cx,
             move |control| {
@@ -793,7 +831,10 @@ impl AppView {
                 let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
             }
             self.start_job(
-                "拖到 Windows 文件夹后松开鼠标即可解压；Esc 取消。",
+                text(
+                    self.language,
+                    "拖到 Windows 文件夹后松开鼠标即可解压；Esc 取消。",
+                ),
                 super::JobKind::Drag,
                 cx,
                 move |control| {
@@ -812,7 +853,10 @@ impl AppView {
         {
             let _ = (info, paths, password);
             self.set_status(
-                "当前平台暂不支持向外部文件夹拖放，请使用解压所选。",
+                text(
+                    self.language,
+                    "当前平台暂不支持向外部文件夹拖放，请使用解压所选。",
+                ),
                 true,
                 cx,
             );
@@ -838,7 +882,11 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         if self.running.is_some() {
-            self.set_status("请等待当前任务完成，或先取消任务。", true, cx);
+            self.set_status(
+                text(self.language, "请等待当前任务完成，或先取消任务。"),
+                true,
+                cx,
+            );
             return;
         }
         self.explorer.cancel_marquee();
@@ -847,6 +895,7 @@ impl AppView {
         let request = self.explorer.request;
         self.explorer.loading = true;
         let worker_location = location.clone();
+        let language = self.language;
         let password = Self::password(&self.archive_password, cx);
         let control = hx6zip::archive::JobControl::default()
             .with_password_prompt(self.password_prompt.clone());
@@ -864,17 +913,12 @@ impl AppView {
                 if let Some(tree) = cached_tree {
                     return archive_file_entries(&tree, directory).map(|entries| (entries, None));
                 }
-                let info = hx6zip::archive::inspect_archive(
-                    path,
-                    password.as_deref(),
-                    &control,
-                )?;
-                let tree =
-                    hx6zip::archive::ArchiveTree::new(&info, &control)?;
+                let info = hx6zip::archive::inspect_archive(path, password.as_deref(), &control)?;
+                let tree = hx6zip::archive::ArchiveTree::new(&info, &control)?;
                 let entries = archive_file_entries(&tree, directory)?;
                 Ok((entries, Some((info, tree))))
             } else {
-                read_location(&worker_location).map(|entries| (entries, None))
+                read_location(&worker_location, language).map(|entries| (entries, None))
             }
         });
         cx.spawn(async move |view, cx| {
@@ -909,8 +953,9 @@ impl AppView {
                         this.explorer.filter_entries(cx);
                         this.set_status(
                             format!(
-                                "{} 个项目 · 右键执行压缩或解压操作",
-                                this.explorer.entries.len()
+                                "{} {}",
+                                this.explorer.entries.len(),
+                                text(this.language, "个项目 · 右键执行压缩或解压操作")
                             ),
                             false,
                             cx,
@@ -932,10 +977,10 @@ impl AppView {
     fn go_to_address(&mut self, cx: &mut Context<Self>) {
         let value = self.explorer.address.read(cx).value().trim().to_owned();
         if value.is_empty() {
-            self.set_status("请输入文件夹路径。", true, cx);
+            self.set_status(text(self.language, "请输入文件夹路径。"), true, cx);
             return;
         }
-        let location = if value == "此电脑" {
+        let location = if value == text(self.language, "此电脑") {
             Location::Computer
         } else {
             let path = PathBuf::from(value.trim_matches('"'));
@@ -949,7 +994,11 @@ impl AppView {
                         directory,
                     } => archive.join(directory).join(path),
                     Location::Computer => {
-                        self.set_status("请在此电脑中输入完整文件夹路径。", true, cx);
+                        self.set_status(
+                            text(self.language, "请在此电脑中输入完整文件夹路径。"),
+                            true,
+                            cx,
+                        );
                         return;
                     }
                 }
@@ -1102,7 +1151,11 @@ impl AppView {
 
     fn open_file_entry(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(entry) = self.explorer.entries.get(index) else {
-            self.set_status("该文件已不在列表中，请刷新后重试。", true, cx);
+            self.set_status(
+                text(self.language, "该文件已不在列表中，请刷新后重试。"),
+                true,
+                cx,
+            );
             return;
         };
         let path = entry.path.clone();
@@ -1137,7 +1190,7 @@ impl AppView {
                 if let Some(index) = self.explorer.selected.first().copied() {
                     self.open_file_entry(index, cx);
                 } else {
-                    self.set_status("请先选择文件或文件夹。", true, cx);
+                    self.set_status(text(self.language, "请先选择文件或文件夹。"), true, cx);
                 }
                 return;
             }
@@ -1149,13 +1202,17 @@ impl AppView {
                         }
                     }
                     Location::Computer | Location::Archive { .. } => {
-                        self.set_status("请先进入一个磁盘或文件夹。", true, cx);
+                        self.set_status(
+                            text(self.language, "请先进入一个磁盘或文件夹。"),
+                            true,
+                            cx,
+                        );
                     }
                 }
                 return;
             }
             _ if paths.is_empty() => {
-                self.set_status("请先选择文件或文件夹。", true, cx);
+                self.set_status(text(self.language, "请先选择文件或文件夹。"), true, cx);
                 return;
             }
             FileAction::Zip => "--create-zip",
@@ -1164,21 +1221,29 @@ impl AppView {
             FileAction::Add => "--add-to-archive",
             FileAction::Split => {
                 if !hx6zip_shell_protocol::can_split(&paths) {
-                    self.set_status("请选择一个文件进行分割。", true, cx);
+                    self.set_status(text(self.language, "请选择一个文件进行分割。"), true, cx);
                     return;
                 }
                 "--split-file"
             }
             FileAction::Merge => {
                 if !hx6zip_shell_protocol::can_merge(&paths) {
-                    self.set_status("请选择同名且从 .001 开始的连续分片。", true, cx);
+                    self.set_status(
+                        text(self.language, "请选择同名且从 .001 开始的连续分片。"),
+                        true,
+                        cx,
+                    );
                     return;
                 }
                 "--merge-files"
             }
             FileAction::ExtractHere | FileAction::ExtractFolder | FileAction::ExtractTo => {
                 if !hx6zip_shell_protocol::can_extract_selection(&paths) {
-                    self.set_status("请选择一个可尝试解压的文件。", true, cx);
+                    self.set_status(
+                        text(self.language, "请选择一个可尝试解压的文件。"),
+                        true,
+                        cx,
+                    );
                     return;
                 }
                 match action {
@@ -1194,7 +1259,11 @@ impl AppView {
         cx.spawn(async move |view, cx| {
             let result = task.await;
             let _ = view.update(cx, |this, cx| match result {
-                Ok(()) => this.set_status("已打开操作窗口；完成后可刷新文件列表。", false, cx),
+                Ok(()) => this.set_status(
+                    text(this.language, "已打开操作窗口；完成后可刷新文件列表。"),
+                    false,
+                    cx,
+                ),
                 Err(error) => this.set_status(format!("{error:#}"), true, cx),
             });
         })
@@ -1213,28 +1282,28 @@ impl AppView {
             let extract_view = view.clone();
             return menu
                 .item(
-                    PopupMenuItem::new("打开")
+                    PopupMenuItem::new(text(self.language, "打开"))
                         .disabled(busy || self.explorer.selected.len() != 1)
                         .on_click(move |_, _, cx| {
                             open_view.update(cx, |this, cx| this.file_action(FileAction::Open, cx))
                         }),
                 )
                 .item(
-                    PopupMenuItem::new("添加文件…")
+                    PopupMenuItem::new(text(self.language, "添加文件…"))
                         .disabled(busy || !editable)
                         .on_click(move |_, _, cx| {
                             add_view.update(cx, |this, cx| this.choose_archive_add(cx))
                         }),
                 )
                 .item(
-                    PopupMenuItem::new("解压所选到…")
+                    PopupMenuItem::new(text(self.language, "解压所选到…"))
                         .disabled(busy || !selected)
                         .on_click(move |_, _, cx| {
                             extract_view.update(cx, |this, cx| this.extract_archive_selection(cx))
                         }),
                 )
                 .item(
-                    PopupMenuItem::new("删除")
+                    PopupMenuItem::new(text(self.language, "删除"))
                         .disabled(busy || !selected || !editable)
                         .on_click(move |_, _, cx| {
                             view.update(cx, |this, cx| this.delete_archive_selection(cx))
@@ -1251,29 +1320,45 @@ impl AppView {
         let compressible = selected && paths.iter().all(|path| path.file_name().is_some());
         for (label, action, enabled) in [
             (
-                "打开",
+                text(self.language, "打开"),
                 FileAction::Open,
                 paths.len() == 1 && selected && self.running.is_none(),
             ),
-            ("创建 ZIP", FileAction::Zip, compressible),
             (
-                "压缩每个到单独的压缩包中",
+                text(self.language, "创建 ZIP"),
+                FileAction::Zip,
+                compressible,
+            ),
+            (
+                text(self.language, "压缩每个到单独的压缩包中"),
                 FileAction::EachZip,
                 compressible,
             ),
-            ("创建 7z", FileAction::SevenZip, compressible),
-            ("添加到压缩文件…", FileAction::Add, compressible),
             (
-                "解压到当前文件夹",
+                text(self.language, "创建 7z"),
+                FileAction::SevenZip,
+                compressible,
+            ),
+            (
+                text(self.language, "添加到压缩文件…"),
+                FileAction::Add,
+                compressible,
+            ),
+            (
+                text(self.language, "解压到当前文件夹"),
                 FileAction::ExtractHere,
                 archive && selected,
             ),
             (
-                "解压到压缩文件名文件夹",
+                text(self.language, "解压到压缩文件名文件夹"),
                 FileAction::ExtractFolder,
                 archive && selected,
             ),
-            ("解压到…", FileAction::ExtractTo, archive && selected),
+            (
+                text(self.language, "解压到…"),
+                FileAction::ExtractTo,
+                archive && selected,
+            ),
         ] {
             if !archive
                 && matches!(
@@ -1290,12 +1375,12 @@ impl AppView {
         }
         for (label, action, visible) in [
             (
-                "分割文件",
+                text(self.language, "分割文件"),
                 FileAction::Split,
                 selected && hx6zip_shell_protocol::can_split(&paths),
             ),
             (
-                "合并文件",
+                text(self.language, "合并文件"),
                 FileAction::Merge,
                 selected && hx6zip_shell_protocol::can_merge(&paths),
             ),
@@ -1308,7 +1393,7 @@ impl AppView {
             }
         }
         menu.separator().item(
-            PopupMenuItem::new("在 Windows 资源管理器中打开")
+            PopupMenuItem::new(text(self.language, "在 Windows 资源管理器中打开"))
                 .disabled(!matches!(self.explorer.location, Location::Directory(_)))
                 .on_click(move |_, _, cx| {
                     view.update(cx, |this, cx| {
@@ -1323,14 +1408,17 @@ impl AppView {
         let tools = Button::new("main-file-menu")
             .ghost()
             .small()
-            .label("文件")
-            .dropdown_menu(move |menu, _, _| {
+            .label(text(self.language, "文件"))
+            .dropdown_menu(move |menu, _, cx| {
                 let mut menu = menu;
+                let language = view.read(cx).language;
+                let chinese_view = view.clone();
+                let english_view = view.clone();
                 for (label, page) in [
-                    ("资源管理器", Page::Explorer),
-                    ("浏览与解压（原界面）", Page::Browse),
-                    ("创建压缩包（原界面）", Page::Create),
-                    ("设置", Page::Settings),
+                    (text(language, "资源管理器"), Page::Explorer),
+                    (text(language, "浏览与解压（原界面）"), Page::Browse),
+                    (text(language, "创建压缩包（原界面）"), Page::Create),
+                    (text(language, "设置"), Page::Settings),
                 ] {
                     let view = view.clone();
                     menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
@@ -1346,50 +1434,97 @@ impl AppView {
                 let view = view.clone();
                 let folder_view = view.clone();
                 menu.separator()
-                    .item(PopupMenuItem::new("打开文件夹…").on_click(move |_, _, cx| {
-                        folder_view.update(cx, |this, cx| {
-                            if let Some(path) =
-                                rfd::FileDialog::new().set_title("打开文件夹").pick_folder()
-                            {
-                                this.open_directory(path, cx);
-                            }
-                        });
-                    }))
-                    .item(PopupMenuItem::new("打开压缩包…").on_click(move |_, _, cx| {
-                        view.update(cx, |this, cx| this.choose_archive(cx));
-                    }))
+                    .item(PopupMenuItem::new(text(language, "打开文件夹…")).on_click(
+                        move |_, _, cx| {
+                            folder_view.update(cx, |this, cx| {
+                                if let Some(path) = rfd::FileDialog::new()
+                                    .set_title(text(this.language, "打开文件夹"))
+                                    .pick_folder()
+                                {
+                                    this.open_directory(path, cx);
+                                }
+                            });
+                        },
+                    ))
+                    .item(PopupMenuItem::new(text(language, "打开压缩包…")).on_click(
+                        move |_, _, cx| {
+                            view.update(cx, |this, cx| this.choose_archive(cx));
+                        },
+                    ))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new(format!(
+                            "{} / {}",
+                            text(language, "语言"),
+                            language.label()
+                        ))
+                        .disabled(true),
+                    )
+                    .item(
+                        PopupMenuItem::new(if language == Language::Chinese {
+                            "✓ 简体中文"
+                        } else {
+                            "简体中文"
+                        })
+                        .on_click(move |_, window, cx| {
+                            chinese_view.update(cx, |this, cx| {
+                                this.set_language(Language::Chinese, window, cx)
+                            });
+                        }),
+                    )
+                    .item(
+                        PopupMenuItem::new(if language == Language::English {
+                            "✓ English"
+                        } else {
+                            "English"
+                        })
+                        .on_click(move |_, window, cx| {
+                            english_view.update(cx, |this, cx| {
+                                this.set_language(Language::English, window, cx)
+                            });
+                        }),
+                    )
             });
         let view = cx.entity();
         let operations = Button::new("main-operation-menu")
             .ghost()
             .small()
-            .label("操作")
+            .label(text(self.language, "操作"))
             .disabled(self.page != Page::Explorer)
             .dropdown_menu(move |menu, _, cx| view.read(cx).file_menu(menu, view.clone()));
         let view = cx.entity();
+        let language = self.language;
         let api_tools = Button::new("main-tools-menu")
             .ghost()
             .small()
-            .label("工具")
+            .label(text(language, "工具"))
             .dropdown_menu(move |menu, _, _| {
                 let view = view.clone();
-                menu.item(
-                    PopupMenuItem::new("API 测试工具").on_click(move |_, _, cx| {
-                        view.update(cx, |this, cx| match (this.api_tool_launcher)() {
-                            Ok(()) => this.set_status("正在打开 API 测试工具。", false, cx),
-                            Err(error) => this.set_status(format!("{error:#}"), true, cx),
+                menu.item(PopupMenuItem::new(text(language, "API 测试工具")).on_click(
+                    move |_, _, cx| {
+                        view.update(cx, |this, cx| {
+                            match (this.api_tool_launcher)(this.language) {
+                                Ok(()) => this.set_status(
+                                    text(this.language, "正在打开 API 测试工具。"),
+                                    false,
+                                    cx,
+                                ),
+                                Err(error) => this.set_status(format!("{error:#}"), true, cx),
+                            }
                         });
-                    }),
-                )
+                    },
+                ))
             });
         let help = Button::new("main-help-menu")
             .ghost()
             .small()
-            .label("帮助")
-            .dropdown_menu(|menu, _, _| {
-                menu.item(PopupMenuItem::new("关于 Hx6Zip").on_click(|_, _, _| {
-                    super::show_about();
-                }))
+            .label(text(self.language, "帮助"))
+            .dropdown_menu(move |menu, _, _| {
+                menu.item(PopupMenuItem::new(text(language, "关于 Hx6Zip")).on_click(
+                    move |_, _, _| {
+                        super::show_about(language);
+                    },
+                ))
             });
         div()
             .h(px(42.0))
@@ -1416,7 +1551,7 @@ impl AppView {
                     Button::new("menu-default-apps")
                         .ghost()
                         .small()
-                        .label("默认应用")
+                        .label(text(self.language, "默认应用"))
                         .on_click(cx.listener(|this, _, _, cx| this.open_default_apps(cx))),
                 );
                 row
@@ -1427,7 +1562,7 @@ impl AppView {
                     .small()
                     .icon(IconName::Settings)
                     .label(self.integrity_mode.label())
-                    .tooltip("打开设置：安全模式 / 高速模式")
+                    .tooltip(text(self.language, "打开设置：安全模式 / 高速模式"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.page = Page::Settings;
                         cx.notify();
@@ -1442,16 +1577,20 @@ impl AppView {
                     } else {
                         IconName::Moon
                     })
-                    .label(if self.dark { "浅色" } else { "深色" })
+                    .label(if self.dark {
+                        text(self.language, "浅色")
+                    } else {
+                        text(self.language, "深色")
+                    })
                     .on_click(cx.listener(|this, _, window, cx| this.change_theme(window, cx))),
             )
     }
 
     pub(super) fn render_explorer_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut locations = vec![("此电脑", Location::Computer)];
+        let mut locations = vec![(text(self.language, "此电脑"), Location::Computer)];
         if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
             let home = PathBuf::from(home);
-            locations.push(("用户文件夹", Location::Directory(home)));
+            locations.push((text(self.language, "用户文件夹"), Location::Directory(home)));
         }
         div()
             .w(px(180.0))
@@ -1463,7 +1602,13 @@ impl AppView {
             .bg(cx.theme().sidebar)
             .border_r_1()
             .border_color(cx.theme().border)
-            .child(div().px_2().py_2().text_size(px(11.0)).child("常用位置"))
+            .child(
+                div()
+                    .px_2()
+                    .py_2()
+                    .text_size(px(11.0))
+                    .child(text(self.language, "常用位置")),
+            )
             .children(
                 locations
                     .into_iter()
@@ -1481,23 +1626,31 @@ impl AppView {
                     }),
             )
             .children(
-                ["桌面", "下载", "文档"]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, label)| {
-                        Button::new(("explorer-known-folder", index))
-                            .ghost()
-                            .w_full()
-                            .icon(IconName::FolderClosed)
-                            .label(label)
-                            .on_click(cx.listener(move |this, _, _, cx| match user_folder(index) {
-                                Ok(path) => this.open_directory(path, cx),
-                                Err(error) => this.set_status(format!("{error:#}"), true, cx),
-                            }))
-                    }),
+                [
+                    text(self.language, "桌面"),
+                    text(self.language, "下载"),
+                    text(self.language, "文档"),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    Button::new(("explorer-known-folder", index))
+                        .ghost()
+                        .w_full()
+                        .icon(IconName::FolderClosed)
+                        .label(label)
+                        .on_click(cx.listener(move |this, _, _, cx| match user_folder(index) {
+                            Ok(path) => this.open_directory(path, cx),
+                            Err(error) => this.set_status(format!("{error:#}"), true, cx),
+                        }))
+                }),
             )
             .child(div().flex_1())
-            .child(div().text_size(px(11.0)).child("选择文件后右键操作"))
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .child(text(self.language, "选择文件后右键操作")),
+            )
     }
 
     pub(super) fn render_explorer(
@@ -1506,7 +1659,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.initialize_explorer(cx);
-        let address = self.explorer.location.label();
+        let address = self.explorer.location.label(self.language);
         if self.explorer.displayed_address != address {
             self.explorer
                 .address
@@ -1638,15 +1791,21 @@ impl AppView {
                         let selected = this.explorer.selected.contains(&index);
                         let name = entry.name.clone();
                         let kind = if entry.directory {
-                            "文件夹".to_owned()
+                            text(this.language, "文件夹").to_owned()
                         } else if ArchiveKind::from_path(&entry.path).is_ok() {
-                            "压缩文件".to_owned()
+                            text(this.language, "压缩文件").to_owned()
                         } else {
                             entry
                                 .path
                                 .extension()
-                                .map(|ext| format!("{} 文件", ext.to_string_lossy().to_uppercase()))
-                                .unwrap_or_else(|| "文件".to_owned())
+                                .map(|ext| {
+                                    format!(
+                                        "{} {}",
+                                        ext.to_string_lossy().to_uppercase(),
+                                        text(this.language, "文件")
+                                    )
+                                })
+                                .unwrap_or_else(|| text(this.language, "文件").to_owned())
                         };
                         let modified = entry
                             .modified
@@ -1742,7 +1901,10 @@ impl AppView {
                                         .child(
                                             Checkbox::new(("explorer-check", index))
                                                 .checked(selected)
-                                                .accessibility_label(format!("选择 {name}"))
+                                                .accessibility_label(format!(
+                                                    "{} {name}",
+                                                    text(this.language, "选择")
+                                                ))
                                                 .disabled(this.explorer.loading)
                                                 .on_click(cx.listener(
                                                     move |this, checked, _, cx| {
@@ -1800,7 +1962,7 @@ impl AppView {
                             .ghost()
                             .small()
                             .label("←")
-                            .accessibility_label("后退")
+                            .accessibility_label(text(self.language, "后退"))
                             .disabled(self.explorer.history_index == 0 || busy)
                             .on_click(cx.listener(|this, _, _, cx| this.travel(false, cx))),
                     )
@@ -1809,7 +1971,7 @@ impl AppView {
                             .ghost()
                             .small()
                             .label("→")
-                            .accessibility_label("前进")
+                            .accessibility_label(text(self.language, "前进"))
                             .disabled(
                                 self.explorer.history_index + 1 >= self.explorer.history.len()
                                     || busy,
@@ -1821,7 +1983,7 @@ impl AppView {
                             .ghost()
                             .small()
                             .label("↑")
-                            .accessibility_label("上一级")
+                            .accessibility_label(text(self.language, "上一级"))
                             .disabled(self.explorer.location.parent().is_none() || busy)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(parent) = this.explorer.location.parent() {
@@ -1839,14 +2001,14 @@ impl AppView {
                         Button::new("explorer-go")
                             .ghost()
                             .small()
-                            .label("前往")
+                            .label(text(self.language, "前往"))
                             .on_click(cx.listener(|this, _, _, cx| this.go_to_address(cx))),
                     )
                     .child(
                         Button::new("explorer-refresh")
                             .ghost()
                             .small()
-                            .label("刷新")
+                            .label(text(self.language, "刷新"))
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.navigate(this.explorer.location.clone(), None, cx)
@@ -1870,7 +2032,7 @@ impl AppView {
                         row.child(
                             Button::new("archive-add")
                                 .small()
-                                .label("添加")
+                                .label(text(self.language, "添加"))
                                 .disabled(busy || !writable)
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.choose_archive_add(cx)),
@@ -1879,7 +2041,7 @@ impl AppView {
                         .child(
                             Button::new("archive-add-folder")
                                 .small()
-                                .label("添加文件夹")
+                                .label(text(self.language, "添加文件夹"))
                                 .disabled(busy || !writable)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(path) = rfd::FileDialog::new().pick_folder() {
@@ -1890,7 +2052,7 @@ impl AppView {
                         .child(
                             Button::new("archive-extract")
                                 .small()
-                                .label("解压所选")
+                                .label(text(self.language, "解压所选"))
                                 .disabled(busy || self.explorer.selected.is_empty())
                                 .on_click(
                                     cx.listener(|this, _, _, cx| {
@@ -1901,24 +2063,32 @@ impl AppView {
                         .child(
                             Button::new("archive-delete")
                                 .small()
-                                .label("删除")
+                                .label(text(self.language, "删除"))
                                 .disabled(busy || !writable || self.explorer.selected.is_empty())
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.delete_archive_selection(cx)),
                                 ),
                         )
                     })
-                    .child(format!(
-                        "{} 项 · 已选 {}",
-                        self.explorer.visible.len(),
-                        self.explorer.selected.len()
-                    ))
+                    .child(if self.language == Language::English {
+                        format!(
+                            "{} items · {} selected",
+                            self.explorer.visible.len(),
+                            self.explorer.selected.len()
+                        )
+                    } else {
+                        format!(
+                            "{} 项 · 已选 {}",
+                            self.explorer.visible.len(),
+                            self.explorer.selected.len()
+                        )
+                    })
                     .child(div().flex_1())
                     .child(
                         Button::new("explorer-select-all")
                             .ghost()
                             .small()
-                            .label("全选")
+                            .label(text(self.language, "全选"))
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.explorer
@@ -1931,7 +2101,7 @@ impl AppView {
                         Button::new("explorer-clear")
                             .ghost()
                             .small()
-                            .label("清除选择")
+                            .label(text(self.language, "清除选择"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.explorer.selected.clear();
                                 cx.notify();
@@ -1948,7 +2118,7 @@ impl AppView {
                         .child(
                             Button::new("archive-reopen")
                                 .small()
-                                .label("用密码重新打开")
+                                .label(text(self.language, "用密码重新打开"))
                                 .disabled(busy)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(path) = this.last_open_path.clone() {
@@ -1958,9 +2128,9 @@ impl AppView {
                         )
                         .child(div().text_size(px(12.0)).child(
                             if self.in_archive() && !writable {
-                                "此格式只读 · 可浏览和拖出解压"
+                                text(self.language, "此格式只读 · 可浏览和拖出解压")
                             } else {
-                                "包内拖出解压 · 拖入添加 · Delete 删除"
+                                text(self.language, "包内拖出解压 · 拖入添加 · Delete 删除")
                             },
                         )),
                 )
@@ -1976,10 +2146,10 @@ impl AppView {
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .child(div().w(px(40.0)))
-                    .child(div().flex_1().child("名称"))
-                    .child(div().w(px(110.0)).child("类型"))
-                    .child(div().w(px(90.0)).child("大小"))
-                    .child(div().w(px(145.0)).child("修改时间")),
+                    .child(div().flex_1().child(text(self.language, "名称")))
+                    .child(div().w(px(110.0)).child(text(self.language, "类型")))
+                    .child(div().w(px(90.0)).child(text(self.language, "大小")))
+                    .child(div().w(px(145.0)).child(text(self.language, "修改时间"))),
             )
             .child(
                 div()
@@ -1996,9 +2166,9 @@ impl AppView {
                     )
                     .when(hide_list || self.explorer.visible.is_empty(), |element| {
                         element.child(div().p_4().text_size(px(13.0)).child(if hide_list {
-                            "正在处理，请稍候…"
+                            text(self.language, "正在处理，请稍候…")
                         } else {
-                            "此文件夹为空，或没有匹配的项目。"
+                            text(self.language, "此文件夹为空，或没有匹配的项目。")
                         }))
                     })
                     .when(!hide_list && !self.explorer.visible.is_empty(), |element| {
@@ -2010,8 +2180,17 @@ impl AppView {
     }
 }
 
-pub(super) fn launch_api_tester() -> Result<()> {
-    launch_task(crate::API_TESTER_FLAG, &[])
+pub(super) fn launch_api_tester(language: Language) -> Result<()> {
+    let executable = std::env::current_exe().context("无法确定 Hx6Zip 程序路径")?;
+    let mut command = std::process::Command::new(executable);
+    command.arg(crate::API_TESTER_FLAG).arg(language.code());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    command.spawn().context("无法打开 Hx6Zip 操作窗口")?;
+    Ok(())
 }
 
 fn launch_task(flag: &str, paths: &[PathBuf]) -> Result<()> {
@@ -2112,8 +2291,8 @@ mod tests {
     };
 
     use super::{
-        AppView, FILE_ROW_HEIGHT, FileEntry, Location, marquee_rows, marquee_scroll_delta,
-        range_difference, read_location, select_row, update_marquee_rows,
+        AppView, FILE_ROW_HEIGHT, FileEntry, Language, Location, marquee_rows,
+        marquee_scroll_delta, range_difference, read_location, select_row, update_marquee_rows,
     };
 
     #[test]
@@ -2122,7 +2301,11 @@ mod tests {
         fs::write(temp.path().join("a.txt"), b"abc").unwrap();
         fs::create_dir(temp.path().join("z-folder")).unwrap();
         fs::write(temp.path().join("B.zip"), b"zip").unwrap();
-        let entries = read_location(&Location::Directory(temp.path().to_path_buf())).unwrap();
+        let entries = read_location(
+            &Location::Directory(temp.path().to_path_buf()),
+            Language::Chinese,
+        )
+        .unwrap();
         assert_eq!(
             entries
                 .iter()
@@ -2138,7 +2321,13 @@ mod tests {
     #[test]
     fn missing_directory_is_an_explicit_error() {
         let temp = tempfile::tempdir().unwrap();
-        assert!(read_location(&Location::Directory(temp.path().join("missing"))).is_err());
+        assert!(
+            read_location(
+                &Location::Directory(temp.path().join("missing")),
+                Language::Chinese
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -2524,7 +2713,7 @@ mod tests {
                 view.update(cx, |app, cx| {
                     app.page = page;
                     app.status.clear();
-                    app.api_tool_launcher = || Ok(());
+                    app.api_tool_launcher = |_| Ok(());
                     cx.notify();
                 })
             });
@@ -2537,7 +2726,7 @@ mod tests {
 
         cx.update(|_, cx| {
             view.update(cx, |app, _| {
-                app.api_tool_launcher = || Err(anyhow::anyhow!("测试启动失败"));
+                app.api_tool_launcher = |_| Err(anyhow::anyhow!("测试启动失败"));
             })
         });
         open_menu(cx);
@@ -2960,9 +3149,13 @@ mod tests {
     fn unicode_names_and_empty_directories_are_supported() {
         let temp = tempfile::tempdir().unwrap();
         let location = Location::Directory(temp.path().to_path_buf());
-        assert!(read_location(&location).unwrap().is_empty());
+        assert!(
+            read_location(&location, Language::Chinese)
+                .unwrap()
+                .is_empty()
+        );
         fs::write(temp.path().join("中文 文件.txt"), b"content").unwrap();
-        let entries = read_location(&location).unwrap();
+        let entries = read_location(&location, Language::Chinese).unwrap();
         assert_eq!(entries[0].name, "中文 文件.txt");
         assert_eq!(entries[0].path, temp.path().join("中文 文件.txt"));
     }

@@ -6,6 +6,8 @@ use hx6zip::archive::{
     ArchiveInfo, ExtractOptions, JobControl, extract_archive, extract_conflicts,
 };
 
+use super::localization::{Language, text};
+
 #[derive(Debug)]
 pub(super) struct ConfirmationCancelled;
 
@@ -19,12 +21,13 @@ impl std::error::Error for ConfirmationCancelled {}
 
 #[derive(Clone)]
 pub(super) struct OverwriteDialog {
+    language: Language,
     #[cfg(windows)]
     owner: std::result::Result<isize, String>,
 }
 
 impl OverwriteDialog {
-    pub fn new(window: &Window) -> Self {
+    pub fn new(window: &Window, language: Language) -> Self {
         #[cfg(windows)]
         let owner = (|| -> Result<isize> {
             use anyhow::Context as _;
@@ -40,9 +43,14 @@ impl OverwriteDialog {
         #[cfg(not(windows))]
         let _ = window;
         Self {
+            language,
             #[cfg(windows)]
             owner,
         }
+    }
+
+    pub fn set_language(&mut self, language: Language) {
+        self.language = language;
     }
 
     pub fn confirm(&self, conflicts: &[PathBuf]) -> Result<bool> {
@@ -53,12 +61,23 @@ impl OverwriteDialog {
             .collect::<Vec<_>>()
             .join("\n");
         if conflicts.len() > 8 {
-            preview.push_str(&format!("\n……还有 {} 个文件", conflicts.len() - 8));
+            if self.language == Language::English {
+                preview.push_str(&format!("\n… and {} more files", conflicts.len() - 8));
+            } else {
+                preview.push_str(&format!("\n……还有 {} 个文件", conflicts.len() - 8));
+            }
         }
-        let message = format!(
-            "目标位置存在 {} 个同名文件：\n{preview}\n\n选择“全部替换”后将覆盖本次解压中的全部同名文件。已有文件夹会合并，不删除其他文件。",
-            conflicts.len()
-        );
+        let message = if self.language == Language::English {
+            format!(
+                "{} conflicting file names exist at the destination:\n{preview}\n\nReplace all will overwrite every conflicting file in this extraction. Existing folders are merged; other files are not deleted.",
+                conflicts.len()
+            )
+        } else {
+            format!(
+                "目标位置存在 {} 个同名文件：\n{preview}\n\n选择“全部替换”后将覆盖本次解压中的全部同名文件。已有文件夹会合并，不删除其他文件。",
+                conflicts.len()
+            )
+        };
         self.show(&message)
     }
 
@@ -81,26 +100,42 @@ impl OverwriteDialog {
 
         const REPLACE: i32 = 1000;
         const CANCEL: i32 = 1001;
-        let owner = self
-            .owner
-            .as_ref()
-            .map_err(|error| anyhow::anyhow!("无法显示同名文件确认对话框：{error}"))?;
+        let owner = self.owner.as_ref().map_err(|error| {
+            anyhow::anyhow!(
+                "{}：{error}",
+                text(self.language, "无法显示同名文件确认对话框")
+            )
+        })?;
         let content = message.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+        let replace_text = if self.language == Language::English {
+            w!("Replace all")
+        } else {
+            w!("全部替换")
+        };
+        let cancel_text = if self.language == Language::English {
+            w!("Cancel")
+        } else {
+            w!("取消")
+        };
         let buttons = [
             TASKDIALOG_BUTTON {
                 nButtonID: REPLACE,
-                pszButtonText: w!("全部替换"),
+                pszButtonText: replace_text,
             },
             TASKDIALOG_BUTTON {
                 nButtonID: CANCEL,
-                pszButtonText: w!("取消"),
+                pszButtonText: cancel_text,
             },
         ];
         let config = TASKDIALOGCONFIG {
             cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
             hwndParent: HWND(*owner as *mut std::ffi::c_void),
             dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT,
-            pszWindowTitle: w!("全部替换同名文件？"),
+            pszWindowTitle: if self.language == Language::English {
+                w!("Replace files with the same name?")
+            } else {
+                w!("全部替换同名文件？")
+            },
             pszContent: PCWSTR(content.as_ptr()),
             Anonymous1: TASKDIALOGCONFIG_0 {
                 pszMainIcon: TD_WARNING_ICON,
@@ -123,18 +158,20 @@ impl OverwriteDialog {
 
     #[cfg(not(windows))]
     fn show(&self, message: &str) -> Result<bool> {
+        let replace = text(self.language, "全部替换");
+        let cancel = text(self.language, "取消");
         let result = rfd::MessageDialog::new()
-            .set_title("全部替换同名文件？")
+            .set_title(text(self.language, "全部替换同名文件？"))
             .set_description(message)
             .set_level(rfd::MessageLevel::Warning)
             .set_buttons(rfd::MessageButtons::OkCancelCustom(
-                "全部替换".into(),
-                "取消".into(),
+                replace.into(),
+                cancel.into(),
             ))
             .show();
         match result {
-            rfd::MessageDialogResult::Custom(label) if label == "全部替换" => Ok(true),
-            rfd::MessageDialogResult::Custom(label) if label == "取消" => Ok(false),
+            rfd::MessageDialogResult::Custom(label) if label == replace => Ok(true),
+            rfd::MessageDialogResult::Custom(label) if label == cancel => Ok(false),
             rfd::MessageDialogResult::Cancel => Ok(false),
             result => bail!("同名文件确认对话框返回未知结果：{result:?}"),
         }

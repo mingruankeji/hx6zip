@@ -2,9 +2,20 @@
 
 **中文** | [English](#english)
 
-Hx6Zip 是一款面向开发者的跨平台桌面压缩软件，目前只做了Windows的适配。核心压缩与解压逻辑使用 Rust 实现，界面基于 GPUI Kit；无需安装 7-Zip，也不依赖 7-Zip 动态库或外部 `7z.exe`。
+Hx6Zip 是一款面向开发者的 Windows 桌面压缩软件。核心压缩与解压逻辑使用 Rust 实现，界面基于 GPUI Kit；无需安装 7-Zip，也不依赖 7-Zip 动态库或外部 `7z.exe`。
 
-它特别适合日常处理代码仓库和项目目录：压缩时可排除缓存、前端依赖、版本控制目录及占用中的文件；从压缩包拖出文件时，优先直接解压到目标位置，减少临时文件和重复复制的等待。并行处理与小文件优化也让常见项目归档更高效。性能取决于压缩格式、文件特征和硬件，不同场景的表现会有差异。
+Hx6Zip 为代码仓库和项目目录提供快速归档方式：可排除缓存、前端依赖、版本控制目录及占用中的文件；从压缩包拖出文件时，优先直接解压到目标位置，减少临时文件和重复复制。性能取决于压缩格式、文件特征和硬件，不同场景的表现会有差异。
+
+<a id="demos"></a>
+## 实际操作演示
+
+以下为实际操作录屏的约 15 倍速演示，不代表实际处理耗时。实际性能会受设备、文件特征和设置影响。
+
+These are approximately 15x-accelerated screen recordings, not real-time performance claims. Actual results vary with hardware, data, and settings.
+
+**从压缩包拖出文件 / Drag files out of an archive**
+
+<p align="center"><img src="assets/demo/archive-drag-out.gif" width="720" alt="将压缩包中的文件拖到目标文件夹 / Drag files from an archive into a target folder"></p>
 
 ## 下载
 
@@ -27,7 +38,23 @@ Hx6Zip 是一款面向开发者的跨平台桌面压缩软件，目前只做了W
 - 分割文件并合并连续分片。
 - 后台运行压缩任务，显示进度和速度，支持暂停与取消。
 - 提供高速和安全两种完整性模式。安全模式会在发布压缩结果前进行额外校验，并在受支持的失败或取消场景下回滚文件操作。
+- 首次启动会检测系统区域设置：简体中文系统默认中文，其他系统默认 English。可从菜单切换；选择后会保存，不随系统语言自动改变。
 - 内置 HTTP API 测试工具。
+
+### 更多操作演示 / More workflow demos
+
+**ZIP 压缩 / Create a ZIP archive**
+
+<p align="center"><img src="assets/demo/zip-compress.gif" width="720" alt="使用 Hx6Zip 创建 ZIP 压缩包 / Create a ZIP archive with Hx6Zip"></p>
+
+**ZIP 解压 / Extract a ZIP archive**
+
+<p align="center"><img src="assets/demo/zip-extract.gif" width="720" alt="使用 Hx6Zip 解压 ZIP 文件 / Extract a ZIP archive with Hx6Zip"></p>
+
+**排除缓存后压缩 / Create an archive while skipping caches**
+
+<p align="center"><img src="assets/demo/zip-skip-cache.gif" width="720" alt="启用忽略缓存模式创建 ZIP 压缩包 / Create a ZIP archive while skipping caches"></p>
+
 ## 项目的由来
 1、需求：长期以来，没有一款适合程序员使用的压缩软件。需要快速压缩大量的文件，可能有几百个G，其中有一些是缓存，有一些是依赖，还有一些是正在被占用的文件，还有一些是链接。
 2、现有压缩软件有很多被人加了广告或者病毒，非常让人反感。
@@ -106,9 +133,9 @@ wix extension add WixToolset.UI.wixext/6.0.2
 
 ## English
 
-Hx6Zip is a cross-platform desktop archive manager designed for developers, with only Windows support implemented so far. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`.
+Hx6Zip is a Windows desktop archive manager designed for developers. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. See the [four workflow demos](#demos).
 
-Hx6Zip is designed for everyday project archives: optionally skip caches, frontend dependencies, version-control directories, and files locked by other processes. When dragging entries out of an archive, Hx6Zip can extract them directly to the target, reducing temporary-file and copy overhead. Parallel processing and small-file optimizations help keep common archive tasks responsive. Actual performance varies with archive format, data, and hardware.
+Hx6Zip is designed for everyday project archives: optionally skip caches, frontend dependencies, version-control directories, and files locked by other processes. When dragging entries out of an archive, Hx6Zip can extract them directly to the target, reducing temporary-file and copy overhead. Actual performance varies with archive format, data, and hardware.
 
 ### Download
 
@@ -132,6 +159,7 @@ The installer integrates with Explorer. The current MSI uses a development certi
 - Split files and join numbered parts.
 - Run background jobs with progress reporting, pause, and cancellation.
 - Choose between high-speed and safe integrity modes. Safe mode performs additional verification and rolls back supported file operations on failure or cancellation.
+- On first launch, the GUI uses Simplified Chinese for Simplified Chinese system locales and English otherwise. Switch languages from the menu; the choice is saved and will not follow later system-locale changes.
 - Use the built-in HTTP API testing tool.
 
 ### Why this project exists

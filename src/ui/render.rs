@@ -15,9 +15,10 @@ use gpui_kit::{
 
 use super::{
     AppView, JobKind, Page, ShellSetup, format_size,
+    localization::{owned_text, text},
     progress::{countdown_seconds, format_duration},
 };
-use hx6zip::archive::{ArchiveFormat, IntegrityMode};
+use hx6zip::archive::{ArchiveFormat, IntegrityMode, SevenZipMode};
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -150,7 +151,7 @@ impl AppView {
                         div()
                             .text_size(px(22.0))
                             .font_weight(FontWeight::BOLD)
-                            .child("分割文件"),
+                            .child(text(self.language, "分割文件")),
                     )
                     .child(
                         div()
@@ -163,7 +164,7 @@ impl AppView {
                                     .map_or_else(String::new, |path| path.display().to_string()),
                             ),
                     )
-                    .child(div().child("分割文件到"))
+                    .child(div().child(text(self.language, "分割文件到")))
                     .child(
                         div()
                             .flex()
@@ -178,16 +179,19 @@ impl AppView {
                             .child(
                                 Button::new("split-browse")
                                     .outline()
-                                    .label("选择…")
+                                    .label(text(self.language, "选择…"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.choose_split_destination(window, cx)
                                     })),
                             ),
                     )
-                    .child(div().child("分卷大小 MB"))
+                    .child(div().child(text(self.language, "分卷大小 MB")))
                     .child(div().w(px(240.0)).child(Select::new(&self.split_size)))
                     .child(div().text_size(px(11.0)).text_color(palette.muted).child(
-                        "1 MB = 1024² 字节；生成 文件名.001、.002…，不压缩、不覆盖已有文件。",
+                        text(
+                            self.language,
+                            "1 MB = 1024² 字节；生成 文件名.001、.002…，不压缩、不覆盖已有文件。",
+                        ),
                     )),
             )
             .child(self.render_status(palette, cx))
@@ -200,13 +204,13 @@ impl AppView {
                     .child(
                         Button::new("split-cancel")
                             .outline()
-                            .label("取消")
+                            .label(text(self.language, "取消"))
                             .on_click(|_, _, cx| cx.quit()),
                     )
                     .child(
                         Button::new("split-start")
                             .primary()
-                            .label("开始分割")
+                            .label(text(self.language, "开始分割"))
                             .disabled(self.sources.is_empty())
                             .on_click(cx.listener(|this, _, _, cx| this.start_split(cx))),
                     ),
@@ -219,14 +223,24 @@ impl AppView {
             .destination
             .as_ref()
             .map(|path| path.display().to_string())
-            .unwrap_or_else(|| "尚未选择位置".to_owned());
+            .unwrap_or_else(|| text(self.language, "尚未选择位置").to_owned());
         let full_destination = destination.clone();
         let source = if is_create {
-            format!("已选择 {} 个文件或文件夹", self.sources.len())
+            if self.language == super::Language::English {
+                format!("{} files and folders selected", self.sources.len())
+            } else {
+                format!("已选择 {} 个文件或文件夹", self.sources.len())
+            }
         } else {
             self.last_open_path.as_ref().map_or_else(
-                || "尚未选择压缩包".to_owned(),
-                |path| format!("压缩包：{}", path.display()),
+                || text(self.language, "尚未选择压缩包").to_owned(),
+                |path| {
+                    if self.language == super::Language::English {
+                        format!("Archive: {}", path.display())
+                    } else {
+                        format!("压缩包：{}", path.display())
+                    }
+                },
             )
         };
         div()
@@ -248,9 +262,9 @@ impl AppView {
                             .text_size(px(22.0))
                             .font_weight(FontWeight::BOLD)
                             .child(if is_create {
-                                "添加到压缩文件"
+                                text(self.language, "添加到压缩文件")
                             } else {
-                                "解压到"
+                                text(self.language, "解压到")
                             }),
                     )
                     .child(
@@ -266,7 +280,7 @@ impl AppView {
                                 .flex()
                                 .items_center()
                                 .gap(px(10.0))
-                                .child(div().w(px(76.0)).child("压缩格式"))
+                                .child(div().w(px(76.0)).child(text(self.language, "压缩格式")))
                                 .child(
                                     format_button(
                                         "shell-format-zip",
@@ -281,11 +295,28 @@ impl AppView {
                                     format_button(
                                         "shell-format-7z",
                                         "7z",
-                                        self.format == ArchiveFormat::SevenZip,
+                                        self.format == ArchiveFormat::SevenZip
+                                            && self.sevenzip_mode == SevenZipMode::Fast,
                                     )
                                     .on_click(cx.listener(
                                         |this, _, _, cx| {
                                             this.set_format(ArchiveFormat::SevenZip, cx)
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    format_button(
+                                        "shell-format-7z-high-compression",
+                                        text(self.language, "7z高压缩"),
+                                        self.format == ArchiveFormat::SevenZip
+                                            && self.sevenzip_mode == SevenZipMode::HighCompression,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.set_sevenzip_mode(
+                                                SevenZipMode::HighCompression,
+                                                cx,
+                                            )
                                         },
                                     )),
                                 )
@@ -307,9 +338,9 @@ impl AppView {
                             .items_center()
                             .gap(px(10.0))
                             .child(div().w(px(76.0)).child(if is_create {
-                                "保存位置"
+                                text(self.language, "保存位置")
                             } else {
-                                "目标文件夹"
+                                text(self.language, "目标文件夹")
                             }))
                             .child(
                                 div()
@@ -330,7 +361,7 @@ impl AppView {
                             .child(
                                 Button::new("shell-choose-destination")
                                     .outline()
-                                    .label("浏览")
+                                    .label(text(self.language, "浏览"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if is_create {
                                             this.choose_destination(cx);
@@ -345,7 +376,7 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap(px(10.0))
-                            .child(div().w(px(76.0)).child("密码"))
+                            .child(div().w(px(76.0)).child(text(self.language, "密码")))
                             .child(div().flex_1().child(if is_create {
                                 Input::new(&self.create_password).mask_toggle()
                             } else {
@@ -358,7 +389,7 @@ impl AppView {
                                 .flex()
                                 .items_center()
                                 .gap(px(10.0))
-                                .child(div().w(px(76.0)).child("确认密码"))
+                                .child(div().w(px(76.0)).child(text(self.language, "确认密码")))
                                 .child(
                                     div()
                                         .flex_1()
@@ -368,9 +399,9 @@ impl AppView {
                     })
                     .child(div().text_size(px(11.0)).text_color(palette.muted).child(
                         if is_create {
-                            "密码留空为不加密；ZIP 的文件名仍可见。"
+                            text(self.language, "密码留空为不加密；ZIP 的文件名仍可见。")
                         } else {
-                            "遇到同名文件时会询问是否全部替换。"
+                            text(self.language, "遇到同名文件时会询问是否全部替换。")
                         },
                     )),
             )
@@ -384,16 +415,16 @@ impl AppView {
                     .child(
                         Button::new("cancel-shell-setup")
                             .outline()
-                            .label("取消")
+                            .label(text(self.language, "取消"))
                             .on_click(|_, _, cx| cx.quit()),
                     )
                     .child(
                         Button::new("start-shell-setup")
                             .primary()
                             .label(if is_create {
-                                "开始压缩"
+                                text(self.language, "开始压缩")
                             } else {
-                                "开始解压"
+                                text(self.language, "开始解压")
                             })
                             .disabled(self.destination.is_none())
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -409,17 +440,25 @@ impl AppView {
 
     fn render_shell_progress(&self, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let destination = if self.job_kind == JobKind::CreateEach {
-            "保存至：每个源文件或文件夹所在目录".to_owned()
+            text(self.language, "保存至：每个源文件或文件夹所在目录").to_owned()
         } else {
             self.destination.as_ref().map_or_else(
-                || "无法确定保存位置".to_owned(),
+                || text(self.language, "无法确定保存位置").to_owned(),
                 |path| {
                     format!(
-                        "{}：{}",
-                        if self.shell_extract {
-                            "解压至"
+                        "{}: {}",
+                        if self.language == super::Language::English {
+                            if self.shell_extract {
+                                "Extract to"
+                            } else {
+                                "Save to"
+                            }
                         } else {
-                            "保存至"
+                            if self.shell_extract {
+                                "解压至"
+                            } else {
+                                "保存至"
+                            }
                         },
                         path.display()
                     )
@@ -449,41 +488,70 @@ impl AppView {
                             .child(
                                 if matches!(self.job_kind, JobKind::Split | JobKind::Merge) {
                                     if self.job_kind == JobKind::Split {
-                                        "Hx6Zip · 分割文件".to_owned()
+                                        text(self.language, "Hx6Zip · 分割文件").to_owned()
                                     } else {
-                                        "Hx6Zip · 合并文件".to_owned()
+                                        text(self.language, "Hx6Zip · 合并文件").to_owned()
                                     }
                                 } else if self.job_kind == JobKind::CreateEach {
-                                    "Hx6Zip · 逐个压缩为 ZIP".to_owned()
+                                    text(self.language, "Hx6Zip · 逐个压缩为 ZIP").to_owned()
                                 } else if self.shell_extract {
-                                    "Hx6Zip · 解压".to_owned()
+                                    text(self.language, "Hx6Zip · 解压").to_owned()
                                 } else {
-                                    format!(
-                                        "Hx6Zip · {} 压缩",
-                                        self.format.extension().to_ascii_uppercase()
-                                    )
+                                    if self.language == super::Language::English {
+                                        format!(
+                                            "Hx6Zip · Create {} archive",
+                                            self.format.extension().to_ascii_uppercase()
+                                        )
+                                    } else {
+                                        format!(
+                                            "Hx6Zip · {} 压缩",
+                                            self.format.extension().to_ascii_uppercase()
+                                        )
+                                    }
                                 },
                             ),
                     )
                     .child(if self.job_kind == JobKind::Split {
-                        self.sources
-                            .first()
-                            .map_or_else(String::new, |path| format!("分割：{}", path.display()))
+                        self.sources.first().map_or_else(String::new, |path| {
+                            format!("{}: {}", text(self.language, "分割"), path.display())
+                        })
                     } else if self.job_kind == JobKind::Merge {
-                        format!("将 {} 个分片按编号合并为原文件", self.sources.len())
+                        if self.language == super::Language::English {
+                            format!(
+                                "Merge {} numbered parts into the original file",
+                                self.sources.len()
+                            )
+                        } else {
+                            format!("将 {} 个分片按编号合并为原文件", self.sources.len())
+                        }
                     } else if self.job_kind == JobKind::CreateEach {
-                        format!("将 {} 个所选项目分别压缩为独立 ZIP", self.sources.len())
+                        if self.language == super::Language::English {
+                            format!(
+                                "Create separate ZIP archives for {} selected items",
+                                self.sources.len()
+                            )
+                        } else {
+                            format!("将 {} 个所选项目分别压缩为独立 ZIP", self.sources.len())
+                        }
                     } else if self.shell_extract {
                         self.last_open_path
                             .as_ref()
                             .map_or_else(String::new, |path| {
                                 format!(
-                                    "解压：{}",
+                                    "{}: {}",
+                                    text(self.language, "解压"),
                                     path.file_name().unwrap_or_default().to_string_lossy()
                                 )
                             })
                     } else {
-                        format!("将 {} 个所选项目合并为一个压缩包", self.sources.len())
+                        if self.language == super::Language::English {
+                            format!(
+                                "Combine {} selected items into one archive",
+                                self.sources.len()
+                            )
+                        } else {
+                            format!("将 {} 个所选项目合并为一个压缩包", self.sources.len())
+                        }
                     })
                     .child(
                         div()
@@ -499,11 +567,14 @@ impl AppView {
                     )
                     .child(div().text_size(px(11.0)).text_color(palette.muted).child(
                         if self.shell_extract {
-                            "自动开始 · 同名文件先确认 · 加密包请在主窗口输入密码"
+                            text(
+                                self.language,
+                                "自动开始 · 同名文件先确认 · 加密包请在主窗口输入密码",
+                            )
                         } else if self.shell_custom {
-                            "不覆盖已有文件"
+                            text(self.language, "不覆盖已有文件")
                         } else {
-                            "自动开始 · 重名加序号 · 不覆盖已有文件"
+                            text(self.language, "自动开始 · 重名加序号 · 不覆盖已有文件")
                         },
                     )),
             )
@@ -521,7 +592,7 @@ impl AppView {
                         element.child(
                             Button::new("open-extract-main")
                                 .outline()
-                                .label("打开主窗口")
+                                .label(text(self.language, "打开主窗口"))
                                 .disabled(self.running.is_some())
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.shell_progress = false;
@@ -538,7 +609,7 @@ impl AppView {
                     .child(
                         Button::new("background-job")
                             .outline()
-                            .label("后台")
+                            .label(text(self.language, "后台"))
                             .disabled(self.running.is_none())
                             .on_click(|_, window, _| window.minimize_window()),
                     )
@@ -549,14 +620,15 @@ impl AppView {
                                 .text_size(px(12.0))
                                 .text_color(palette.muted)
                                 .child(format!(
-                                    "{} 秒后自动关闭",
-                                    countdown_seconds(deadline, Instant::now())
+                                    "{} {}",
+                                    countdown_seconds(deadline, Instant::now()),
+                                    text(self.language, "秒后自动关闭")
                                 )),
                         )
                     })
                     .child(
                         Button::new("close-progress")
-                            .label("关闭")
+                            .label(text(self.language, "关闭"))
                             .disabled(self.running.is_some())
                             .on_click(|_, _, cx| cx.quit()),
                     ),
@@ -635,7 +707,7 @@ impl AppView {
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(rgb(0x9cb0cd))
-                                    .child("轻松管理压缩文件"),
+                                    .child(text(self.language, "轻松管理压缩文件")),
                             ),
                     ),
             )
@@ -646,34 +718,34 @@ impl AppView {
                     .pb(px(10.0))
                     .text_size(px(11.0))
                     .text_color(rgb(0x839bbd))
-                    .child("工作区"),
+                    .child(text(self.language, "工作区")),
             )
             .child(nav(
                 "nav-explorer",
                 Page::Explorer,
                 IconName::FolderClosed,
-                "资源管理器",
+                text(self.language, "资源管理器"),
             ))
             .child(div().h(px(5.0)))
             .child(nav(
                 "nav-browse",
                 Page::Browse,
                 IconName::FolderOpen,
-                "浏览与解压",
+                text(self.language, "浏览与解压"),
             ))
             .child(div().h(px(5.0)))
             .child(nav(
                 "nav-create",
                 Page::Create,
                 IconName::Plus,
-                "创建压缩包",
+                text(self.language, "创建压缩包"),
             ))
             .child(div().h(px(5.0)))
             .child(nav(
                 "nav-settings",
                 Page::Settings,
                 IconName::Settings,
-                "设置",
+                text(self.language, "设置"),
             ))
             .child(div().flex_1())
             .child(
@@ -686,23 +758,35 @@ impl AppView {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("简单 · 安全 · 原生"),
+                            .child(text(self.language, "简单 · 安全 · 原生")),
                     )
                     .child(
                         div()
                             .pt(px(5.0))
                             .text_color(rgb(0x98abc4))
-                            .child("支持 ZIP、7z、RAR、CAB 和 TAR 等"),
+                            .child(text(self.language, "支持 ZIP、7z、RAR、CAB 和 TAR 等")),
                     ),
             )
     }
 
     fn render_header(&self, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, subtitle) = match self.page {
-            Page::Explorer => ("资源管理器", "浏览文件，右键执行压缩和解压"),
-            Page::Browse => ("浏览与解压", "查看归档内容，安全提取所需文件"),
-            Page::Create => ("创建压缩包", "将文件和文件夹整理为 ZIP 或 7z"),
-            Page::Settings => ("设置", "选择压缩和解压的完整性模式"),
+            Page::Explorer => (
+                text(self.language, "资源管理器"),
+                text(self.language, "浏览文件，右键执行压缩和解压"),
+            ),
+            Page::Browse => (
+                text(self.language, "浏览与解压"),
+                text(self.language, "查看归档内容，安全提取所需文件"),
+            ),
+            Page::Create => (
+                text(self.language, "创建压缩包"),
+                text(self.language, "将文件和文件夹整理为 ZIP 或 7z"),
+            ),
+            Page::Settings => (
+                text(self.language, "设置"),
+                text(self.language, "选择压缩和解压的完整性模式"),
+            ),
         };
         div()
             .h(px(92.0))
@@ -738,7 +822,7 @@ impl AppView {
                         let row = row.child(
                             Button::new("default-apps")
                                 .ghost()
-                                .label("设置默认打开方式")
+                                .label(text(self.language, "设置默认打开方式"))
                                 .on_click(cx.listener(|this, _, _, cx| this.open_default_apps(cx))),
                         );
                         row
@@ -751,7 +835,11 @@ impl AppView {
                             } else {
                                 IconName::Moon
                             })
-                            .label(if self.dark { "浅色" } else { "深色" })
+                            .label(if self.dark {
+                                text(self.language, "浅色")
+                            } else {
+                                text(self.language, "深色")
+                            })
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.change_theme(window, cx)),
                             ),
@@ -767,19 +855,28 @@ impl AppView {
             .as_ref()
             .and_then(|archive| archive.path.file_name())
             .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| "尚未打开压缩包".to_owned());
+            .unwrap_or_else(|| text(self.language, "尚未打开压缩包").to_owned());
         let archive_details = self
             .archive
             .as_ref()
             .map(|archive| {
-                format!(
-                    "{} 个条目  ·  原始大小 {}  ·  压缩包 {}",
-                    archive.entries.len(),
-                    format_size(archive.total_size),
-                    format_size(archive.archive_size)
-                )
+                if self.language == super::Language::English {
+                    format!(
+                        "{} entries · Original size {} · Archive {}",
+                        archive.entries.len(),
+                        format_size(archive.total_size),
+                        format_size(archive.archive_size)
+                    )
+                } else {
+                    format!(
+                        "{} 个条目  ·  原始大小 {}  ·  压缩包 {}",
+                        archive.entries.len(),
+                        format_size(archive.total_size),
+                        format_size(archive.archive_size)
+                    )
+                }
             })
-            .unwrap_or_else(|| "支持拖入文件，或使用右侧按钮选择".to_owned());
+            .unwrap_or_else(|| text(self.language, "支持拖入文件，或使用右侧按钮选择").to_owned());
         let path = self
             .archive
             .as_ref()
@@ -845,7 +942,7 @@ impl AppView {
                         Button::new("open-archive")
                             .primary()
                             .icon(IconName::FolderOpen)
-                            .label("打开压缩包")
+                            .label(text(self.language, "打开压缩包"))
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| this.choose_archive(cx))),
                     ),
@@ -868,7 +965,7 @@ impl AppView {
                             .child(
                                 Button::new("extract-all")
                                     .primary()
-                                    .label("解压全部")
+                                    .label(text(self.language, "解压全部"))
                                     .disabled(busy || !has_archive)
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.extract(false, cx)),
@@ -877,7 +974,7 @@ impl AppView {
                             .child(
                                 Button::new("extract-selected")
                                     .outline()
-                                    .label("解压选中")
+                                    .label(text(self.language, "解压选中"))
                                     .disabled(busy || !has_archive || self.selected.is_empty())
                                     .on_click(cx.listener(|this, _, _, cx| this.extract(true, cx))),
                             )
@@ -906,7 +1003,7 @@ impl AppView {
                                 Button::new("retry-open")
                                     .ghost()
                                     .small()
-                                    .label("使用密码重新打开")
+                                    .label(text(self.language, "使用密码重新打开"))
                                     .disabled(busy || self.last_open_path.is_none())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(path) = this.last_open_path.clone() {
@@ -922,7 +1019,7 @@ impl AppView {
                             .gap(px(14.0))
                             .child(
                                 Checkbox::new("smart-extract")
-                                    .label("智能文件夹")
+                                    .label(text(self.language, "智能文件夹"))
                                     .checked(self.smart_extract)
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, checked, _, cx| {
@@ -932,7 +1029,7 @@ impl AppView {
                             )
                             .child(
                                 Checkbox::new("open-after-extract")
-                                    .label("完成后打开")
+                                    .label(text(self.language, "完成后打开"))
                                     .checked(self.open_after_extract)
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, checked, _, cx| {
@@ -951,9 +1048,9 @@ impl AppView {
         let visible = self.visible_entries.len();
         let list = if visible == 0 {
             let hint = if self.archive.is_none() {
-                "打开一个压缩包后，文件列表会显示在这里"
+                text(self.language, "打开一个压缩包后，文件列表会显示在这里")
             } else {
-                "没有匹配的文件"
+                text(self.language, "没有匹配的文件")
             };
             div()
                 .size_full()
@@ -978,9 +1075,9 @@ impl AppView {
                             let entry = archive.entries.get(index)?;
                             let selected = this.selected.contains(&index);
                             let kind = if entry.is_directory {
-                                "文件夹"
+                                text(this.language, "文件夹")
                             } else {
-                                "文件"
+                                text(this.language, "文件")
                             };
                             let compressed = entry
                                 .compressed_size
@@ -1007,7 +1104,13 @@ impl AppView {
                                             Checkbox::new(SharedString::from(format!(
                                                 "entry-{index}"
                                             )))
-                                            .accessibility_label(format!("选择 {name}"))
+                                            .accessibility_label(
+                                                if this.language == super::Language::English {
+                                                    format!("Select {name}")
+                                                } else {
+                                                    format!("选择 {name}")
+                                                },
+                                            )
                                             .checked(selected)
                                             .disabled(busy)
                                             .on_click(cx.listener(move |this, checked, _, cx| {
@@ -1081,20 +1184,21 @@ impl AppView {
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(13.0))
-                            .child("文件列表"),
+                            .child(text(self.language, "文件列表")),
                     )
-                    .child(
-                        div()
-                            .text_color(palette.muted)
-                            .text_size(px(12.0))
-                            .child(format!("{visible} 项 · 已选 {}", self.selected.len())),
-                    )
+                    .child(div().text_color(palette.muted).text_size(px(12.0)).child(
+                        if self.language == super::Language::English {
+                            format!("{visible} items · {} selected", self.selected.len())
+                        } else {
+                            format!("{visible} 项 · 已选 {}", self.selected.len())
+                        },
+                    ))
                     .child(div().flex_1())
                     .child(
                         Button::new("select-visible")
                             .ghost()
                             .small()
-                            .label("全选结果")
+                            .label(text(self.language, "全选结果"))
                             .disabled(busy || visible == 0)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.selected.extend(this.visible_entries.iter().copied());
@@ -1105,7 +1209,7 @@ impl AppView {
                         Button::new("clear-selection")
                             .ghost()
                             .small()
-                            .label("清除选择")
+                            .label(text(self.language, "清除选择"))
                             .disabled(busy || self.selected.is_empty())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.selected.clear();
@@ -1123,10 +1227,10 @@ impl AppView {
                     .text_size(px(11.0))
                     .text_color(palette.muted)
                     .child(div().w(px(38.0)))
-                    .child(div().flex_1().child("名称"))
-                    .child(div().w(px(70.0)).child("类型"))
-                    .child(div().w(px(90.0)).child("大小"))
-                    .child(div().w(px(90.0)).child("压缩后")),
+                    .child(div().flex_1().child(text(self.language, "名称")))
+                    .child(div().w(px(70.0)).child(text(self.language, "类型")))
+                    .child(div().w(px(90.0)).child(text(self.language, "大小")))
+                    .child(div().w(px(90.0)).child(text(self.language, "压缩后"))),
             )
             .child(div().flex_1().min_h_0().child(list))
     }
@@ -1136,11 +1240,14 @@ impl AppView {
         let mode_card =
             |mode: IntegrityMode, summary: &'static str, points: &[&'static str]| {
                 let active = self.integrity_mode == mode;
-                let title = if mode == IntegrityMode::Safe {
-                    "安全模式"
-                } else {
-                    "高速模式（默认）"
-                };
+                let title = text(
+                    self.language,
+                    if mode == IntegrityMode::Safe {
+                        "安全模式"
+                    } else {
+                        "高速模式（默认）"
+                    },
+                );
                 let id = if mode == IntegrityMode::Safe {
                     "integrity-safe"
                 } else {
@@ -1181,9 +1288,9 @@ impl AppView {
                                 format_button(
                                     id,
                                     if active {
-                                        "使用中"
+                                        text(self.language, "使用中")
                                     } else {
-                                        "使用此模式"
+                                        text(self.language, "使用此模式")
                                     },
                                     active,
                                 )
@@ -1198,7 +1305,7 @@ impl AppView {
                         div()
                             .text_size(px(12.0))
                             .text_color(palette.muted)
-                            .child(summary),
+                            .child(text(self.language, summary)),
                     )
                     .children(points.iter().map(|point| {
                         div()
@@ -1206,7 +1313,7 @@ impl AppView {
                             .gap(px(6.0))
                             .text_size(px(12.0))
                             .child("•")
-                            .child(div().flex_1().min_w_0().child(*point))
+                            .child(div().flex_1().min_w_0().child(text(self.language, point)))
                     }))
             };
         let comparison = [
@@ -1242,7 +1349,7 @@ impl AppView {
                         .min_w_0()
                         .px(px(10.0))
                         .py(px(7.0))
-                        .child(cell)
+                        .child(text(self.language, cell))
                 }))
         };
 
@@ -1267,13 +1374,13 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .gap(px(12.0))
-                            .child(section_title("1", "完整性模式", palette))
+                            .child(section_title("1", text(self.language, "完整性模式"), palette))
                             .child(
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(palette.muted)
                                     .child(
-                                        "该设置对此后的所有压缩和解压任务生效，包括资源管理器右键菜单发起的任务。",
+                                        text(self.language, "该设置对此后的所有压缩和解压任务生效，包括资源管理器右键菜单发起的任务。"),
                                     ),
                             )
                             .child(
@@ -1281,7 +1388,7 @@ impl AppView {
                                     .text_size(px(12.0))
                                     .text_color(palette.muted)
                                     .child(
-                                        "拖到外部程序时，目标由接收程序写入，失败或取消不能保证回滚；重要文件请使用“解压所选到”。",
+                                        text(self.language, "拖到外部程序时，目标由接收程序写入，失败或取消不能保证回滚；重要文件请使用“解压所选到”。"),
                                     ),
                             )
                             .child(
@@ -1320,16 +1427,16 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .gap(px(12.0))
-                            .child(section_title("2", "压缩时忽略内容", palette))
+                            .child(section_title("2", text(self.language, "压缩时忽略内容"), palette))
                             .child(
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(palette.muted)
-                                    .child("这些选项只影响此后的压缩任务，不会删除或修改源文件。"),
+                                    .child(text(self.language, "这些选项只影响此后的压缩任务，不会删除或修改源文件。")),
                             )
                             .child(
                                 Checkbox::new("ignore-common-cache-dirs")
-                                    .label("忽略常见缓存目录")
+                                    .label(text(self.language, "忽略常见缓存目录"))
                                     .checked(self.source_filters.ignore_common_cache_dirs)
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, checked, _, cx| {
@@ -1341,11 +1448,11 @@ impl AppView {
                                     .pl(px(24.0))
                                     .text_size(px(11.0))
                                     .text_color(palette.muted)
-                                    .child("跳过包含 CACHEDIR.TAG 标记文件的目录及其内容。"),
+                                    .child(text(self.language, "跳过包含 CACHEDIR.TAG 标记文件的目录及其内容。")),
                             )
                             .child(
                                 Checkbox::new("ignore-frontend-dependencies")
-                                    .label("忽略前端依赖目录")
+                                    .label(text(self.language, "忽略前端依赖目录"))
                                     .checked(self.source_filters.ignore_frontend_dependencies)
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, checked, _, cx| {
@@ -1357,11 +1464,11 @@ impl AppView {
                                     .pl(px(24.0))
                                     .text_size(px(11.0))
                                     .text_color(palette.muted)
-                                    .child("跳过名为 node_modules 的目录及其内容。"),
+                                    .child(text(self.language, "跳过名为 node_modules 的目录及其内容。")),
                             )
                             .child(
                                 Checkbox::new("ignore-version-control-dirs")
-                                    .label("忽略版本控制目录")
+                                    .label(text(self.language, "忽略版本控制目录"))
                                     .checked(self.source_filters.ignore_version_control_dirs)
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, checked, _, cx| {
@@ -1373,11 +1480,11 @@ impl AppView {
                                     .pl(px(24.0))
                                     .text_size(px(11.0))
                                     .text_color(palette.muted)
-                                    .child("仅跳过名为 .git 或 .svn 的目录及其内容，不忽略 .gitignore 等文件。"),
+                                    .child(text(self.language, "仅跳过名为 .git 或 .svn 的目录及其内容，不忽略 .gitignore 等文件。")),
                             )
                             .child(
                                 Checkbox::new("ignore-locked-files")
-                                    .label("忽略被占用的文件")
+                                    .label(text(self.language, "忽略被占用的文件"))
                                     .checked(self.source_filters.ignore_locked_files)
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, checked, _, cx| {
@@ -1389,7 +1496,7 @@ impl AppView {
                                     .pl(px(24.0))
                                     .text_size(px(11.0))
                                     .text_color(palette.muted)
-                                    .child("跳过因 Windows 文件共享冲突而无法读取的文件，例如运行中的数据库文件。"),
+                                    .child(text(self.language, "跳过因 Windows 文件共享冲突而无法读取的文件，例如运行中的数据库文件。")),
                             ),
                     )
                     .child(
@@ -1402,7 +1509,7 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .gap(px(12.0))
-                            .child(section_title("3", "两种模式的区别", palette))
+                            .child(section_title("3", text(self.language, "两种模式的区别"), palette))
                             .child(
                                 div()
                                     .rounded(px(8.0))
@@ -1418,7 +1525,7 @@ impl AppView {
                                     .text_size(px(11.0))
                                     .text_color(palette.muted)
                                     .child(
-                                        "两种模式都无法防止断电、系统崩溃或强制结束进程造成的问题；重要数据请保留多份备份。",
+                                        text(self.language, "两种模式都无法防止断电、系统崩溃或强制结束进程造成的问题；重要数据请保留多份备份。"),
                                     ),
                             ),
                     ),
@@ -1477,7 +1584,7 @@ impl AppView {
             .destination
             .as_ref()
             .map(|path| path.display().to_string())
-            .unwrap_or_else(|| "尚未选择保存位置".to_owned());
+            .unwrap_or_else(|| text(self.language, "尚未选择保存位置").to_owned());
 
         div()
             .id("create-scroll")
@@ -1500,7 +1607,7 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .gap(px(12.0))
-                            .child(section_title("1", "选择文件", palette))
+                            .child(section_title("1", text(self.language, "选择文件"), palette))
                             .child(
                                 div()
                                     .flex()
@@ -1510,7 +1617,7 @@ impl AppView {
                                         Button::new("add-files")
                                             .outline()
                                             .icon(IconName::Plus)
-                                            .label("添加文件")
+                                            .label(text(self.language, "添加文件"))
                                             .disabled(busy)
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.choose_files(cx)),
@@ -1520,7 +1627,7 @@ impl AppView {
                                         Button::new("add-directory")
                                             .outline()
                                             .icon(IconName::FolderOpen)
-                                            .label("添加文件夹")
+                                            .label(text(self.language, "添加文件夹"))
                                             .disabled(busy)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.choose_directory(cx)
@@ -1530,7 +1637,7 @@ impl AppView {
                                     .child(
                                         Button::new("clear-sources")
                                             .ghost()
-                                            .label("清空")
+                                            .label(text(self.language, "清空"))
                                             .disabled(busy || self.sources.is_empty())
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.sources.clear();
@@ -1551,7 +1658,10 @@ impl AppView {
                                                 .p(px(12.0))
                                                 .text_size(px(12.0))
                                                 .text_color(palette.muted)
-                                                .child("添加文件或文件夹，也可以直接拖到窗口中。"),
+                                                .child(text(
+                                                    self.language,
+                                                    "添加文件或文件夹，也可以直接拖到窗口中。",
+                                                )),
                                         )
                                     })
                                     .children(source_rows),
@@ -1567,7 +1677,11 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .gap(px(12.0))
-                            .child(section_title("2", "设置压缩包", palette))
+                            .child(section_title(
+                                "2",
+                                text(self.language, "设置压缩包"),
+                                palette,
+                            ))
                             .child(
                                 div()
                                     .flex()
@@ -1578,7 +1692,7 @@ impl AppView {
                                             .w(px(76.0))
                                             .text_size(px(12.0))
                                             .text_color(palette.muted)
-                                            .child("压缩格式"),
+                                            .child(text(self.language, "压缩格式")),
                                     )
                                     .child(
                                         format_button(
@@ -1597,12 +1711,31 @@ impl AppView {
                                         format_button(
                                             "format-7z",
                                             "7z",
-                                            self.format == ArchiveFormat::SevenZip,
+                                            self.format == ArchiveFormat::SevenZip
+                                                && self.sevenzip_mode == SevenZipMode::Fast,
                                         )
                                         .disabled(busy)
                                         .on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 this.set_format(ArchiveFormat::SevenZip, cx)
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        format_button(
+                                            "format-7z-high-compression",
+                                            text(self.language, "7z高压缩"),
+                                            self.format == ArchiveFormat::SevenZip
+                                                && self.sevenzip_mode
+                                                    == SevenZipMode::HighCompression,
+                                        )
+                                        .disabled(busy)
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.set_sevenzip_mode(
+                                                    SevenZipMode::HighCompression,
+                                                    cx,
+                                                )
                                             }),
                                         ),
                                     )
@@ -1630,7 +1763,7 @@ impl AppView {
                                             .w(px(76.0))
                                             .text_size(px(12.0))
                                             .text_color(palette.muted)
-                                            .child("保存到"),
+                                            .child(text(self.language, "保存到")),
                                     )
                                     .child(
                                         div()
@@ -1647,7 +1780,7 @@ impl AppView {
                                     .child(
                                         Button::new("choose-destination")
                                             .outline()
-                                            .label("选择位置")
+                                            .label(text(self.language, "选择位置"))
                                             .disabled(busy)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.choose_destination(cx)
@@ -1664,7 +1797,7 @@ impl AppView {
                                             .w(px(76.0))
                                             .text_size(px(12.0))
                                             .text_color(palette.muted)
-                                            .child("加密密码"),
+                                            .child(text(self.language, "加密密码")),
                                     )
                                     .child(
                                         div().flex_1().child(
@@ -1687,15 +1820,18 @@ impl AppView {
                                     .text_size(px(11.0))
                                     .text_color(palette.muted)
                                     .child(if self.format == ArchiveFormat::Tar {
-                                        "TAR 格式不支持加密。"
+                                        text(self.language, "TAR 格式不支持加密。")
                                     } else {
-                                        "密码留空为不加密；ZIP 的文件名仍可见。"
+                                        text(
+                                            self.language,
+                                            "密码留空为不加密；ZIP 的文件名仍可见。",
+                                        )
                                     }),
                             )
                             .child(
                                 div().pl(px(86.0)).child(
                                     Checkbox::new("overwrite-create")
-                                        .label("允许覆盖已有压缩包")
+                                        .label(text(self.language, "允许覆盖已有压缩包"))
                                         .checked(self.overwrite_create)
                                         .disabled(busy)
                                         .on_click(cx.listener(|this, checked, _, cx| {
@@ -1710,7 +1846,7 @@ impl AppView {
                             Button::new("start-create")
                                 .primary()
                                 .icon(IconName::Plus)
-                                .label("开始压缩")
+                                .label(text(self.language, "开始压缩"))
                                 .disabled(busy)
                                 .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
                         ),
@@ -1720,13 +1856,16 @@ impl AppView {
     }
 
     fn job_progress_title(&self) -> &'static str {
-        match self.job_kind {
-            JobKind::Extract | JobKind::Drag => "解压进度",
-            JobKind::Split => "分割进度",
-            JobKind::Merge => "合并进度",
-            JobKind::Update => "更新进度",
-            _ => "压缩进度",
-        }
+        text(
+            self.language,
+            match self.job_kind {
+                JobKind::Extract | JobKind::Drag => "解压进度",
+                JobKind::Split => "分割进度",
+                JobKind::Merge => "合并进度",
+                JobKind::Update => "更新进度",
+                _ => "压缩进度",
+            },
+        )
     }
 
     fn render_job_progress(&self, palette: Palette) -> Option<Div> {
@@ -1761,21 +1900,24 @@ impl AppView {
             };
             let operation = if done {
                 match self.job_kind {
-                    JobKind::Extract | JobKind::Drag => "解压完成",
-                    JobKind::Split => "分割完成",
-                    JobKind::Merge => "合并完成",
-                    _ => "压缩完成",
+                    JobKind::Extract | JobKind::Drag => text(self.language, "解压完成"),
+                    JobKind::Split => text(self.language, "分割完成"),
+                    JobKind::Merge => text(self.language, "合并完成"),
+                    _ => text(self.language, "压缩完成"),
                 }
+                .to_owned()
             } else if progress.operation == "正在压缩"
                 && progress.total_bytes > 0
                 && progress.completed_bytes == progress.total_bytes
             {
-                "数据已读入，正在完成压缩"
+                text(self.language, "数据已读入，正在完成压缩").to_owned()
             } else {
-                progress.operation
+                owned_text(self.language, progress.operation.to_owned())
             };
             let current = if done {
-                operation.to_owned()
+                operation.clone()
+            } else if self.language == super::Language::English {
+                format!("{}: {}", operation, progress.current_file)
             } else {
                 format!("{}：{}", operation, progress.current_file)
             };
@@ -1799,7 +1941,7 @@ impl AppView {
                         .text_color(palette.muted)
                         .child(div().flex_1().min_w_0().truncate().child(current))
                         .child(if self.job_kind == JobKind::Create {
-                            format!("{percentage} · 已读入 {amount}")
+                            format!("{percentage} · {} {amount}", text(self.language, "已读入"))
                         } else {
                             format!("{percentage} · {amount}")
                         }),
@@ -1846,32 +1988,35 @@ impl AppView {
                         div()
                             .flex()
                             .gap(px(8.0))
-                            .child(progress_metric("平均速度", speed))
+                            .child(progress_metric(text(self.language, "平均速度"), speed))
                             .child(progress_metric(
-                                "已用时间",
+                                text(self.language, "已用时间"),
                                 format_duration(metrics.elapsed),
                             ))
-                            .child(progress_metric("预计剩余", remaining)),
+                            .child(progress_metric(text(self.language, "预计剩余"), remaining)),
                     )
                     .when(self.job_kind == JobKind::Create, |element| {
                         element.child(
                             div()
                                 .flex()
                                 .gap(px(8.0))
-                                .child(progress_metric("压缩前", original_size))
+                                .child(progress_metric(
+                                    text(self.language, "压缩前"),
+                                    original_size,
+                                ))
                                 .child(progress_metric(
                                     if complete {
-                                        "压缩后"
+                                        text(self.language, "压缩后")
                                     } else {
-                                        "压缩后（当前）"
+                                        text(self.language, "压缩后（当前）")
                                     },
                                     archive_size,
                                 ))
                                 .child(progress_metric(
                                     if complete {
-                                        "压缩率"
+                                        text(self.language, "压缩率")
                                     } else {
-                                        "压缩率（约）"
+                                        text(self.language, "压缩率（约）")
                                     },
                                     ratio,
                                 )),
@@ -1905,9 +2050,18 @@ impl AppView {
         let section = div().flex().flex_col().gap(px(7.0));
         if self.job_integrity != IntegrityMode::Safe {
             let text = match (extract, completed) {
-                (true, true) => "已通过格式自带的 CRC 等校验（高速模式，不做额外校验）",
-                (true, false) => "高速模式：解压时同步校验格式自带的 CRC 等校验值",
-                (false, _) => "高速模式：压缩后不回读校验，可在设置中切换为安全模式",
+                (true, true) => text(
+                    self.language,
+                    "已通过格式自带的 CRC 等校验（高速模式，不做额外校验）",
+                ),
+                (true, false) => text(
+                    self.language,
+                    "高速模式：解压时同步校验格式自带的 CRC 等校验值",
+                ),
+                (false, _) => text(
+                    self.language,
+                    "高速模式：压缩后不回读校验，可在设置中切换为安全模式",
+                ),
             };
             return Some(section.child(line(text.to_owned(), None)));
         }
@@ -1922,8 +2076,10 @@ impl AppView {
                         as f32
                 };
                 let text = match (completed, extract) {
-                    (true, true) => "校验通过，解压结果已提交".to_owned(),
-                    (true, false) => "校验通过：压缩包与源文件逐字节一致".to_owned(),
+                    (true, true) => text(self.language, "校验通过，解压结果已提交").to_owned(),
+                    (true, false) => {
+                        text(self.language, "校验通过：压缩包与源文件逐字节一致").to_owned()
+                    }
                     (false, _) => format!("{}：{}", progress.operation, progress.current_file),
                 };
                 let detail = format!(
@@ -1934,18 +2090,18 @@ impl AppView {
                 );
                 (text, fraction, Some(detail))
             }
-            None if completed => ("校验通过".to_owned(), 1.0, None),
+            None if completed => (text(self.language, "校验通过").to_owned(), 1.0, None),
             None if self.running.is_some() => (
                 if extract {
-                    "解压时同步校验 CRC，完成后校验全部解压结果"
+                    text(self.language, "解压时同步校验 CRC，完成后校验全部解压结果")
                 } else {
-                    "等待压缩完成后回读压缩包并与源文件比较"
+                    text(self.language, "等待压缩完成后回读压缩包并与源文件比较")
                 }
                 .to_owned(),
                 0.0,
                 None,
             ),
-            None => ("校验未完成".to_owned(), 0.0, None),
+            None => (text(self.language, "校验未完成").to_owned(), 0.0, None),
         };
         Some(
             section
@@ -1970,7 +2126,10 @@ impl AppView {
         };
         let sections = [
             (self.job_progress_title(), self.render_job_progress(palette)),
-            ("校验进度", self.render_verify_progress(palette)),
+            (
+                text(self.language, "校验进度"),
+                self.render_verify_progress(palette),
+            ),
         ];
         for (title, section) in sections {
             if let Some(section) = section {
@@ -2018,7 +2177,11 @@ impl AppView {
                             Button::new("pause-job")
                                 .outline()
                                 .small()
-                                .label(if paused { "继续" } else { "暂停" })
+                                .label(if paused {
+                                    text(self.language, "继续")
+                                } else {
+                                    text(self.language, "暂停")
+                                })
                                 .disabled(cancelled)
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_pause(cx))),
                         )
@@ -2026,7 +2189,7 @@ impl AppView {
                             Button::new("cancel-job")
                                 .outline()
                                 .small()
-                                .label("取消任务")
+                                .label(text(self.language, "取消任务"))
                                 .disabled(cancelled)
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                         )

@@ -13,19 +13,23 @@ fn main() {
     #[cfg(all(windows, not(debug_assertions)))]
     install_panic_handler();
 
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == API_TESTER_FLAG)
-    {
-        api_client_ui::run();
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == API_TESTER_FLAG) {
+        let language = args
+            .next()
+            .and_then(|arg| arg.into_string().ok())
+            .map(|code| ui::localization::Language::from_code(&code))
+            .unwrap_or_else(ui::settings::load_language);
+        api_client_ui::run(language);
         return;
     }
 
+    let language = ui::settings::load_language();
     let initial_action = match initial_action() {
         Ok(action) => action,
         Err(error) => {
             rfd::MessageDialog::new()
-                .set_title("Hx6Zip 错误")
+                .set_title(ui::localization::text(language, "Hx6Zip 错误"))
                 .set_description(format!("{error:#}"))
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -61,10 +65,17 @@ fn main() {
     );
     let title = match &initial_action {
         Some(hx6zip::cli::StartupAction::CreateEach { .. }) => {
-            "Hx6Zip - 压缩每个到单独的压缩包中".to_owned()
+            format!(
+                "Hx6Zip - {}",
+                ui::localization::text(language, "压缩每个到单独的压缩包中")
+            )
         }
-        Some(hx6zip::cli::StartupAction::Split { .. }) => "Hx6Zip - 分割文件".to_owned(),
-        Some(hx6zip::cli::StartupAction::Merge { .. }) => "Hx6Zip - 合并文件".to_owned(),
+        Some(hx6zip::cli::StartupAction::Split { .. }) => {
+            format!("Hx6Zip - {}", ui::localization::text(language, "分割文件"))
+        }
+        Some(hx6zip::cli::StartupAction::Merge { .. }) => {
+            format!("Hx6Zip - {}", ui::localization::text(language, "合并文件"))
+        }
         Some(hx6zip::cli::StartupAction::Create { format, sources }) => {
             hx6zip::cli::automatic_archive_path(sources, *format)
                 .ok()
@@ -74,10 +85,13 @@ fn main() {
                 })
                 .unwrap_or_else(|| "Hx6Zip".to_owned())
         }
-        Some(hx6zip::cli::StartupAction::ConfigureCreate { .. }) => {
-            "Hx6Zip - 添加到压缩文件".to_owned()
+        Some(hx6zip::cli::StartupAction::ConfigureCreate { .. }) => format!(
+            "Hx6Zip - {}",
+            ui::localization::text(language, "添加到压缩文件")
+        ),
+        Some(hx6zip::cli::StartupAction::ConfigureExtract { .. }) => {
+            format!("Hx6Zip - {}", ui::localization::text(language, "解压到"))
         }
-        Some(hx6zip::cli::StartupAction::ConfigureExtract { .. }) => "Hx6Zip - 解压到".to_owned(),
         _ => "Hx6Zip".to_owned(),
     };
     application().with_assets(assets::Assets).run(move |cx| {
@@ -212,14 +226,17 @@ fn initial_action() -> anyhow::Result<Option<hx6zip::cli::StartupAction>> {
 
 #[cfg(all(windows, not(debug_assertions)))]
 fn install_panic_handler() {
+    let language = ui::settings::load_language();
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default_hook(info);
         rfd::MessageDialog::new()
-            .set_title("Hx6Zip 错误")
-            .set_description(format!(
-                "程序遇到意外错误，请保存以下信息并重新启动：\n\n{info}"
-            ))
+            .set_title(ui::localization::text(language, "Hx6Zip 错误"))
+            .set_description(if language == ui::localization::Language::English {
+                format!("The application encountered an unexpected error. Save this information and restart:\n\n{info}")
+            } else {
+                format!("程序遇到意外错误，请保存以下信息并重新启动：\n\n{info}")
+            })
             .set_level(rfd::MessageLevel::Error)
             .show();
     }));

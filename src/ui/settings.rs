@@ -8,6 +8,8 @@ use directories::BaseDirs;
 use hx6zip::archive::{IntegrityMode, SourceFilters};
 use serde::{Deserialize, Serialize};
 
+use super::localization::Language;
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum StoredMode {
@@ -19,6 +21,7 @@ enum StoredMode {
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 struct StoredSettings {
+    language: Option<Language>,
     integrity_mode: StoredMode,
     ignore_common_cache_dirs: bool,
     ignore_frontend_dependencies: bool,
@@ -28,6 +31,7 @@ struct StoredSettings {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Settings {
+    pub(super) language: Language,
     pub(super) integrity_mode: IntegrityMode,
     pub(super) source_filters: SourceFilters,
 }
@@ -35,6 +39,7 @@ pub(super) struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Language::system_default(),
             integrity_mode: IntegrityMode::Normal,
             source_filters: SourceFilters::default(),
         }
@@ -45,6 +50,10 @@ pub(super) fn settings_path() -> Option<PathBuf> {
     BaseDirs::new().map(|base| base.data_local_dir().join("Hx6Zip").join("settings.json"))
 }
 
+pub(crate) fn load_language() -> Language {
+    load(settings_path().as_deref()).language
+}
+
 /// Missing or unreadable settings fall back to the existing defaults.
 pub(super) fn load(path: Option<&Path>) -> Settings {
     let stored = path
@@ -52,6 +61,7 @@ pub(super) fn load(path: Option<&Path>) -> Settings {
         .and_then(|bytes| serde_json::from_slice::<StoredSettings>(&bytes).ok())
         .unwrap_or_default();
     Settings {
+        language: stored.language.unwrap_or_else(Language::system_default),
         integrity_mode: match stored.integrity_mode {
             StoredMode::Safe => IntegrityMode::Safe,
             StoredMode::Normal => IntegrityMode::Normal,
@@ -68,6 +78,7 @@ pub(super) fn load(path: Option<&Path>) -> Settings {
 pub(super) fn save(path: Option<&Path>, settings: Settings) -> Result<()> {
     let path = path.context("无法确定设置文件位置")?;
     let stored = StoredSettings {
+        language: Some(settings.language),
         integrity_mode: match settings.integrity_mode {
             IntegrityMode::Safe => StoredMode::Safe,
             IntegrityMode::Normal => StoredMode::Normal,
@@ -100,6 +111,7 @@ mod tests {
         assert_eq!(load(None), Settings::default());
 
         let settings = Settings {
+            language: Language::English,
             integrity_mode: IntegrityMode::Safe,
             source_filters: SourceFilters {
                 ignore_common_cache_dirs: true,
@@ -124,9 +136,21 @@ mod tests {
         assert_eq!(
             load(Some(&path)),
             Settings {
+                language: Language::system_default(),
                 integrity_mode: IntegrityMode::Safe,
                 source_filters: SourceFilters::default(),
             }
         );
+    }
+
+    #[test]
+    fn saved_language_is_not_overridden_by_the_system_locale() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("settings.json");
+        let mut settings = Settings::default();
+        settings.language = Language::Chinese;
+        save(Some(&path), settings).unwrap();
+
+        assert_eq!(load(Some(&path)).language, Language::Chinese);
     }
 }

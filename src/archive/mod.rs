@@ -53,6 +53,13 @@ pub enum ArchiveFormat {
     Tar,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SevenZipMode {
+    #[default]
+    Fast,
+    HighCompression,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Compression {
     None,
@@ -301,6 +308,7 @@ pub struct JobControl {
     progress: Arc<dyn Fn(Progress) + Send + Sync>,
     integrity: IntegrityMode,
     source_filters: SourceFilters,
+    sevenzip_mode: SevenZipMode,
     warnings: Arc<Mutex<Vec<String>>>,
     password_prompt: Option<PasswordPrompt>,
 }
@@ -329,6 +337,7 @@ impl JobControl {
             progress: Arc::new(progress),
             integrity: IntegrityMode::default(),
             source_filters: SourceFilters::default(),
+            sevenzip_mode: SevenZipMode::default(),
             warnings: Arc::new(Mutex::new(Vec::new())),
             password_prompt: None,
         }
@@ -342,6 +351,15 @@ impl JobControl {
     pub fn with_source_filters(mut self, source_filters: SourceFilters) -> Self {
         self.source_filters = source_filters;
         self
+    }
+
+    pub fn with_sevenzip_mode(mut self, mode: SevenZipMode) -> Self {
+        self.sevenzip_mode = mode;
+        self
+    }
+
+    pub fn sevenzip_mode(&self) -> SevenZipMode {
+        self.sevenzip_mode
     }
 
     fn with_shared_warnings(mut self, parent: &Self) -> Self {

@@ -1,6 +1,7 @@
 use std::time::Instant;
 use std::{collections::HashSet, process::Command, time::SystemTime};
 
+use crate::ui::localization::{Language, api_timeline, owned_text, text};
 use gpui_kit::base::Disableable;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::Theme;
@@ -45,6 +46,7 @@ impl Render for TreeDrag {
 }
 
 struct ApiTester {
+    language: Language,
     method: Entity<SelectState<SearchableVec<&'static str>>>,
     search: Entity<InputState>,
     url: Entity<InputState>,
@@ -126,17 +128,17 @@ enum EnvEdit {
 }
 
 impl ApiTester {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, language: Language) -> Self {
         let (store, requests, folders, store_error) = match RequestStore::open() {
             Ok((store, requests, folders)) => (Some(store), requests, folders, None),
             Err(error) => (
                 None,
-                vec![SavedRequest::new("未保存请求")],
+                vec![SavedRequest::new(text(language, "未保存请求"))],
                 Vec::new(),
                 Some(error),
             ),
         };
-        Self::with_data(store, requests, folders, store_error, window, cx)
+        Self::with_data(store, requests, folders, store_error, language, window, cx)
     }
 
     fn with_data(
@@ -144,6 +146,7 @@ impl ApiTester {
         requests: Vec<SavedRequest>,
         folders: Vec<String>,
         store_error: Option<String>,
+        language: Language,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -160,9 +163,11 @@ impl ApiTester {
         let initial_response = store_error
             .clone()
             .or_else(|| environment_error.clone())
-            .unwrap_or_else(|| "发送请求后，响应内容会显示在这里。".into());
+            .map(|message| owned_text(language, message))
+            .unwrap_or_else(|| text(language, "发送请求后，响应内容会显示在这里。").into());
         let load_failed = store_error.is_some() || environment_error.is_some();
         let mut this = Self {
+            language,
             method: cx.new(|cx| {
                 SelectState::new(
                     SearchableVec::new(vec![
@@ -173,28 +178,36 @@ impl ApiTester {
                     cx,
                 )
             }),
-            search: cx.new(|cx| InputState::new(window, cx).placeholder("搜索请求…")),
+            search: cx.new(|cx| {
+                InputState::new(window, cx).placeholder(text(language, "搜索请求…"))
+            }),
             url: cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder("请输入接口地址，例如：https://example.com/api")
+                    .placeholder(text(language, "请输入接口地址，例如：https://example.com/api"))
             }),
             params: cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .rows(6)
-                    .placeholder("每行一个参数，格式：名称=值\n例如：\npage=1\nkeyword=示例")
+                    .placeholder(text(
+                        language,
+                        "每行一个参数，格式：名称=值\n例如：\npage=1\nkeyword=示例",
+                    ))
             }),
             headers: cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .rows(6)
                     .default_value("Content-Type: application/json")
                     .placeholder(
-                        "请求头格式：名称: 值\n例如：Content-Type: application/json\nAuthorization: Bearer 令牌",
+                        text(
+                            language,
+                            "请求头格式：名称: 值\n例如：Content-Type: application/json\nAuthorization: Bearer 令牌",
+                        ),
                     )
             }),
             body: cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .rows(6)
-                    .placeholder("{\n  \"名称\": \"示例\"\n}")
+                    .placeholder(text(language, "{\n  \"名称\": \"示例\"\n}"))
             }),
             body_type: BodyType::Json,
             auth_type: AuthType::None,
@@ -202,25 +215,30 @@ impl ApiTester {
             auth_token: cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
-                    .placeholder("令牌，例如：{{token}}")
+                    .placeholder(text(language, "令牌，例如：{{token}}"))
             }),
-            auth_username: cx.new(|cx| InputState::new(window, cx).placeholder("用户名")),
+            auth_username: cx.new(|cx| {
+                InputState::new(window, cx).placeholder(text(language, "用户名"))
+            }),
             auth_password: cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
-                    .placeholder("密码")
+                    .placeholder(text(language, "密码"))
             }),
             auth_key: cx.new(|cx| {
-                InputState::new(window, cx).placeholder("键名，例如：X-API-Key")
+                InputState::new(window, cx).placeholder(text(language, "键名，例如：X-API-Key"))
             }),
             auth_value: cx.new(|cx| {
                 InputState::new(window, cx)
                     .masked(true)
-                    .placeholder("键值")
+                    .placeholder(text(language, "键值"))
             }),
             assertions: cx.new(|cx| {
                 TextareaState::new(window, cx).rows(6).placeholder(
-                    "每行一条断言，格式：目标 运算符 期望值\n例如：\nres.status eq 200\nres.body.data.id exists\nres.responseTime lt 1000",
+                    text(
+                        language,
+                        "每行一条断言，格式：目标 运算符 期望值\n例如：\nres.status eq 200\nres.body.data.id exists\nres.responseTime lt 1000",
+                    ),
                 )
             }),
             timeout: cx.new(|cx| InputState::new(window, cx).placeholder("30000")),
@@ -230,7 +248,10 @@ impl ApiTester {
             environment_error,
             env_variables: cx.new(|cx| {
                 TextareaState::new(window, cx).rows(6).placeholder(
-                    "每行一个变量，格式：名称=值\n例如：\nbaseUrl=https://api.example.com\ntoken=abc123",
+                    text(
+                        language,
+                        "每行一个变量，格式：名称=值\n例如：\nbaseUrl=https://api.example.com\ntoken=abc123",
+                    ),
                 )
             }),
             env_name_input: None,
@@ -252,7 +273,7 @@ impl ApiTester {
             request_generation: 0,
             active_tab: RequestTab::Body,
             is_loading: false,
-            response_status: load_failed.then(|| "本地加载失败".into()),
+            response_status: load_failed.then(|| text(language, "本地加载失败").into()),
             response_time: None,
             response_error: load_failed,
             store,
@@ -381,7 +402,7 @@ impl ApiTester {
         self.response_size = None;
         self.response_header_count = 0;
         self.assertion_results.clear();
-        self.set_response_content("正在发送请求…", window, cx);
+        self.set_response_content(text(self.language, "正在发送请求…"), window, cx);
         self.set_response_details(String::new(), String::new(), window, cx);
         self.response_error = false;
         cx.notify();
@@ -410,28 +431,48 @@ impl ApiTester {
                             .join("\n");
                         let mut body = response.body;
                         if !response.unresolved.is_empty() {
-                            body = format!(
-                                "提示：以下变量未定义：{}\n\n{body}",
-                                response.unresolved.join("、")
-                            );
+                            body = if view.language == Language::English {
+                                format!(
+                                    "Warning: undefined variables: {}\n\n{body}",
+                                    response.unresolved.join(", ")
+                                )
+                            } else {
+                                format!(
+                                    "提示：以下变量未定义：{}\n\n{body}",
+                                    response.unresolved.join("、")
+                                )
+                            };
                         }
-                        view.response_status = Some(response.status);
-                        view.response_time = Some(format!("{} 毫秒", response.elapsed_ms));
+                        view.response_status = Some(owned_text(view.language, response.status));
+                        view.response_time = Some(if view.language == Language::English {
+                            format!("{} ms", response.elapsed_ms)
+                        } else {
+                            format!("{} 毫秒", response.elapsed_ms)
+                        });
                         view.response_size = Some(format_size(response.size));
                         view.response_header_count = response.headers.len();
                         view.response_error = !response.success;
                         view.set_response_content(body, window, cx);
-                        view.set_response_details(headers, response.timeline, window, cx);
+                        view.set_response_details(
+                            headers,
+                            api_timeline(view.language, response.timeline),
+                            window,
+                            cx,
+                        );
                         if response.assertions.iter().any(|result| !result.passed) {
                             view.response_tab = ResponseTab::Assertions;
                         }
                         view.assertion_results = response.assertions;
                     }
                     (Err(error), elapsed) => {
-                        view.response_status = Some("请求失败".into());
-                        view.response_time = Some(format!("{} 毫秒", elapsed.as_millis()));
+                        view.response_status = Some(text(view.language, "请求失败").into());
+                        view.response_time = Some(if view.language == Language::English {
+                            format!("{} ms", elapsed.as_millis())
+                        } else {
+                            format!("{} 毫秒", elapsed.as_millis())
+                        });
                         view.response_tab = ResponseTab::Body;
-                        view.set_response_content(error, window, cx);
+                        view.set_response_content(owned_text(view.language, error), window, cx);
                         view.response_error = true;
                     }
                 }
@@ -608,7 +649,7 @@ impl ApiTester {
         };
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("环境名称，例如：开发")
+                .placeholder(text(self.language, "环境名称，例如：开发"))
                 .default_value(initial)
         });
         input.update(cx, |state, cx| state.focus(window, cx));
@@ -832,11 +873,11 @@ impl ApiTester {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.response_status = Some(status.into());
+        self.response_status = Some(owned_text(self.language, status.to_owned()));
         self.response_time = None;
         self.response_size = None;
         self.response_tab = ResponseTab::Body;
-        self.set_response_content(body, window, cx);
+        self.set_response_content(owned_text(self.language, body), window, cx);
         self.response_error = is_error;
     }
 
@@ -873,7 +914,7 @@ impl ApiTester {
         self.capture_active(cx);
         let previous_requests = self.requests.clone();
         let previous_folders = self.folders.clone();
-        let mut request = SavedRequest::new("未命名请求");
+        let mut request = SavedRequest::new(text(self.language, "未命名请求"));
         request.folder = self.active_folder.clone();
         self.requests.push(request.clone());
         if !self.commit_tree_change(previous_requests, previous_folders, window, cx) {
@@ -985,7 +1026,7 @@ impl ApiTester {
         let previous_folders = self.folders.clone();
         let deleting_last_request = self.requests.len() == 1;
         if deleting_last_request {
-            self.requests = vec![SavedRequest::new("未命名请求")];
+            self.requests = vec![SavedRequest::new(text(self.language, "未命名请求"))];
         } else {
             self.requests.retain(|request| request.id != id);
         }
@@ -1070,20 +1111,36 @@ impl ApiTester {
         let Some(request) = self.requests.iter().find(|request| request.id == id) else {
             return;
         };
-        let body = format!(
-            "名称：{}\n方法：{}\n地址：{}\n创建时间：{}\n更新时间：{}\n请求 ID：{}",
-            request.name,
-            request.method,
-            if request.url.is_empty() {
-                "（未设置）"
-            } else {
-                &request.url
-            },
-            format_timestamp(request.created_at),
-            format_timestamp(request.updated_at),
-            request.id,
-        );
-        self.show_notice("请求信息", body, false, window, cx);
+        let body = if self.language == Language::English {
+            format!(
+                "Name: {}\nMethod: {}\nURL: {}\nCreated: {}\nUpdated: {}\nRequest ID: {}",
+                request.name,
+                request.method,
+                if request.url.is_empty() {
+                    "(not set)"
+                } else {
+                    &request.url
+                },
+                format_timestamp(request.created_at, self.language),
+                format_timestamp(request.updated_at, self.language),
+                request.id,
+            )
+        } else {
+            format!(
+                "名称：{}\n方法：{}\n地址：{}\n创建时间：{}\n更新时间：{}\n请求 ID：{}",
+                request.name,
+                request.method,
+                if request.url.is_empty() {
+                    "（未设置）"
+                } else {
+                    &request.url
+                },
+                format_timestamp(request.created_at, self.language),
+                format_timestamp(request.updated_at, self.language),
+                request.id,
+            )
+        };
+        self.show_notice(text(self.language, "请求信息"), body, false, window, cx);
         cx.notify();
     }
 
@@ -1135,7 +1192,8 @@ impl ApiTester {
         if !self.select_folder(parent, window, cx) {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("文件夹名称"));
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(text(self.language, "文件夹名称")));
         self.folder_input = Some(input);
         self.folder_parent = parent.to_owned();
         self.folder_edit_source = None;
@@ -1348,7 +1406,8 @@ impl ApiTester {
             return;
         }
         if self.requests.is_empty() {
-            self.requests.push(SavedRequest::new("未命名请求"));
+            self.requests
+                .push(SavedRequest::new(text(self.language, "未命名请求")));
         }
         if !self.commit_tree_change(previous_requests, previous_folders, window, cx) {
             return;
@@ -1414,7 +1473,7 @@ impl ApiTester {
                     .child(
                         Button::new(format!("save-rename-{id}"))
                             .primary()
-                            .label("保存")
+                            .label(text(self.language, "保存"))
                             .on_click({
                                 let weak_view = weak_view.clone();
                                 let id = id.clone();
@@ -1427,7 +1486,7 @@ impl ApiTester {
                     )
                     .child(
                         Button::new(format!("cancel-rename-{id}"))
-                            .label("取消")
+                            .label(text(self.language, "取消"))
                             .on_click({
                                 let weak_view = weak_view.clone();
                                 move |_, _, cx| {
@@ -1456,11 +1515,11 @@ impl ApiTester {
                         .flex_1()
                         .text_size(px(11.))
                         .text_color(rgb(0xfca5a5))
-                        .child("确认删除此请求？"),
+                        .child(text(self.language, "确认删除此请求？")),
                 )
                 .child(
                     Button::new(format!("confirm-delete-{id}"))
-                        .label("删除")
+                        .label(text(self.language, "删除"))
                         .on_click({
                             let weak_view = weak_view.clone();
                             let id = id.clone();
@@ -1473,7 +1532,7 @@ impl ApiTester {
                 )
                 .child(
                     Button::new(format!("cancel-delete-{id}"))
-                        .label("取消")
+                        .label(text(self.language, "取消"))
                         .on_click({
                             let weak_view = weak_view.clone();
                             move |_, _, cx| {
@@ -1549,21 +1608,24 @@ impl ApiTester {
                     let id = id.clone();
                     let weak_view = weak_view.clone();
                     let folders = self.folders.clone();
+                    let language = self.language;
                     move |menu, window, cx| {
-                        menu.submenu("移动到文件夹", window, cx, {
+                        menu.submenu(text(language, "移动到文件夹"), window, cx, {
                             let weak_view = weak_view.clone();
                             let id = id.clone();
                             let folders = folders.clone();
                             move |menu, _, _| {
-                                let menu = menu.item(PopupMenuItem::new("根目录").on_click({
-                                    let weak_view = weak_view.clone();
-                                    let id = id.clone();
-                                    move |_, window, cx| {
-                                        let _ = weak_view.update(cx, |this, cx| {
-                                            this.move_request(&id, "", window, cx);
-                                        });
-                                    }
-                                }));
+                                let menu = menu.item(
+                                    PopupMenuItem::new(text(language, "根目录")).on_click({
+                                        let weak_view = weak_view.clone();
+                                        let id = id.clone();
+                                        move |_, window, cx| {
+                                            let _ = weak_view.update(cx, |this, cx| {
+                                                this.move_request(&id, "", window, cx);
+                                            });
+                                        }
+                                    }),
+                                );
                                 folders.iter().fold(menu, |menu, folder| {
                                     menu.item(
                                         PopupMenuItem::new(folder.replace('/', " / ")).on_click({
@@ -1580,25 +1642,32 @@ impl ApiTester {
                                 })
                             }
                         })
-                        .item(PopupMenuItem::new("克隆").on_click({
+                        .item(PopupMenuItem::new(text(language, "克隆")).on_click({
                             let weak_view = weak_view.clone();
                             let id = id.clone();
                             move |_, window, cx| {
                                 let _ = weak_view.update(cx, |this, cx| {
-                                    this.duplicate_request(&id, "副本 - ", window, cx);
+                                    this.duplicate_request(
+                                        &id,
+                                        text(language, "副本 - "),
+                                        window,
+                                        cx,
+                                    );
                                 });
                             }
                         }))
-                        .item(PopupMenuItem::new("复制请求内容").on_click({
-                            let weak_view = weak_view.clone();
-                            let id = id.clone();
-                            move |_, window, cx| {
-                                let _ = weak_view.update(cx, |this, cx| {
-                                    this.copy_request(&id, window, cx);
-                                });
-                            }
-                        }))
-                        .item(PopupMenuItem::new("重命名").on_click({
+                        .item(
+                            PopupMenuItem::new(text(language, "复制请求内容")).on_click({
+                                let weak_view = weak_view.clone();
+                                let id = id.clone();
+                                move |_, window, cx| {
+                                    let _ = weak_view.update(cx, |this, cx| {
+                                        this.copy_request(&id, window, cx);
+                                    });
+                                }
+                            }),
+                        )
+                        .item(PopupMenuItem::new(text(language, "重命名")).on_click({
                             let weak_view = weak_view.clone();
                             let id = id.clone();
                             move |_, window, cx| {
@@ -1607,33 +1676,46 @@ impl ApiTester {
                                 });
                             }
                         }))
-                        .item(PopupMenuItem::new("生成 cURL 代码").on_click({
-                            let weak_view = weak_view.clone();
-                            let id = id.clone();
-                            move |_, window, cx| {
-                                let _ = weak_view.update(cx, |this, cx| {
-                                    this.copy_curl(&id, window, cx);
-                                });
-                            }
-                        }))
-                        .item(PopupMenuItem::new("创建请求示例").on_click({
-                            let weak_view = weak_view.clone();
-                            let id = id.clone();
-                            move |_, window, cx| {
-                                let _ = weak_view.update(cx, |this, cx| {
-                                    this.duplicate_request(&id, "示例 - ", window, cx);
-                                });
-                            }
-                        }))
-                        .item(PopupMenuItem::new("在文件资源管理器中显示").on_click({
-                            let weak_view = weak_view.clone();
-                            move |_, window, cx| {
-                                let _ = weak_view.update(cx, |this, cx| {
-                                    this.reveal_request_file(window, cx);
-                                });
-                            }
-                        }))
-                        .item(PopupMenuItem::new("信息").on_click({
+                        .item(
+                            PopupMenuItem::new(text(language, "生成 cURL 代码")).on_click({
+                                let weak_view = weak_view.clone();
+                                let id = id.clone();
+                                move |_, window, cx| {
+                                    let _ = weak_view.update(cx, |this, cx| {
+                                        this.copy_curl(&id, window, cx);
+                                    });
+                                }
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(text(language, "创建请求示例")).on_click({
+                                let weak_view = weak_view.clone();
+                                let id = id.clone();
+                                move |_, window, cx| {
+                                    let _ = weak_view.update(cx, |this, cx| {
+                                        this.duplicate_request(
+                                            &id,
+                                            text(language, "示例 - "),
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(text(language, "在文件资源管理器中显示")).on_click(
+                                {
+                                    let weak_view = weak_view.clone();
+                                    move |_, window, cx| {
+                                        let _ = weak_view.update(cx, |this, cx| {
+                                            this.reveal_request_file(window, cx);
+                                        });
+                                    }
+                                },
+                            ),
+                        )
+                        .item(PopupMenuItem::new(text(language, "信息")).on_click({
                             let weak_view = weak_view.clone();
                             let id = id.clone();
                             move |_, window, cx| {
@@ -1643,15 +1725,17 @@ impl ApiTester {
                             }
                         }))
                         .separator()
-                        .item(PopupMenuItem::new("删除").on_click({
-                            let weak_view = weak_view.clone();
-                            let id = id.clone();
-                            move |_, _, cx| {
-                                let _ = weak_view.update(cx, |this, cx| {
-                                    this.request_delete(&id, cx);
-                                });
-                            }
-                        }))
+                        .item(
+                            PopupMenuItem::new(text(language, "删除")).on_click({
+                                let weak_view = weak_view.clone();
+                                let id = id.clone();
+                                move |_, _, cx| {
+                                    let _ = weak_view.update(cx, |this, cx| {
+                                        this.request_delete(&id, cx);
+                                    });
+                                }
+                            }),
+                        )
                     }
                 })
                 .into_any_element()
@@ -1670,11 +1754,23 @@ impl ApiTester {
             .flex()
             .flex_col()
             .gap_1()
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(0xe4e4e7))
-                    .child(format!(
+            .child(div().text_size(px(11.)).text_color(rgb(0xe4e4e7)).child(
+                if self.language == Language::English {
+                    format!(
+                        "{}: {}",
+                        if self.folder_edit_source.is_some() {
+                            "Rename folder"
+                        } else {
+                            "New folder"
+                        },
+                        if self.folder_parent.is_empty() {
+                            "Root"
+                        } else {
+                            &self.folder_parent
+                        },
+                    )
+                } else {
+                    format!(
                         "{}：{}",
                         if self.folder_edit_source.is_some() {
                             "重命名文件夹"
@@ -1686,8 +1782,9 @@ impl ApiTester {
                         } else {
                             &self.folder_parent
                         },
-                    )),
-            )
+                    )
+                },
+            ))
             .child(
                 div()
                     .flex()
@@ -1704,9 +1801,9 @@ impl ApiTester {
                         Button::new("save-folder")
                             .primary()
                             .label(if self.folder_edit_source.is_some() {
-                                "保存"
+                                text(self.language, "保存")
                             } else {
-                                "添加"
+                                text(self.language, "添加")
                             })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.finish_create_folder(window, cx);
@@ -1714,7 +1811,7 @@ impl ApiTester {
                     )
                     .child(
                         Button::new("cancel-folder")
-                            .label("取消")
+                            .label(text(self.language, "取消"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.creating_folder = false;
                                 this.folder_input = None;
@@ -1759,6 +1856,7 @@ impl ApiTester {
             .iter()
             .filter(|request| tree::in_folder(&request.folder, folder))
             .count();
+        let language = self.language;
         let folder = folder.clone();
         div()
             .mx_2()
@@ -1771,26 +1869,30 @@ impl ApiTester {
             .gap_2()
             .text_size(px(11.))
             .text_color(rgb(0xfca5a5))
-            .child(format!(
-                "删除“{folder}”及其全部子文件夹、{request_count} 个请求？"
-            ))
+            .child(if language == Language::English {
+                format!("Delete “{folder}” and all its subfolders and {request_count} requests?")
+            } else {
+                format!("删除“{folder}”及其全部子文件夹、{request_count} 个请求？")
+            })
             .child(
                 div()
                     .flex()
                     .gap_2()
                     .child(
                         Button::new("confirm-delete-folder")
-                            .label("确认删除")
+                            .label(text(language, "确认删除"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.confirm_delete_folder(&folder, window, cx);
                             })),
                     )
-                    .child(Button::new("cancel-delete-folder").label("取消").on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.pending_delete_folder = None;
-                            cx.notify();
-                        }),
-                    )),
+                    .child(
+                        Button::new("cancel-delete-folder")
+                            .label(text(language, "取消"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pending_delete_folder = None;
+                                cx.notify();
+                            })),
+                    ),
             )
             .into_any_element()
     }
@@ -1848,7 +1950,11 @@ impl ApiTester {
                 .on_drag(
                     TreeDrag {
                         item: TreeItem::Folder(folder.clone()),
-                        label: format!("文件夹 {}", folder.replace('/', " / ")),
+                        label: format!(
+                            "{} {}",
+                            text(self.language, "文件夹"),
+                            folder.replace('/', " / ")
+                        ),
                     },
                     |drag, _, _, cx| {
                         cx.stop_propagation();
@@ -1914,8 +2020,9 @@ impl ApiTester {
                 .context_menu({
                     let folder = folder.clone();
                     let weak_view = weak_view.clone();
+                    let language = self.language;
                     move |menu, _, _| {
-                        menu.item(PopupMenuItem::new("新建请求").on_click({
+                        menu.item(PopupMenuItem::new(text(language, "新建请求")).on_click({
                             let folder = folder.clone();
                             let weak_view = weak_view.clone();
                             move |_, window, cx| {
@@ -1926,16 +2033,18 @@ impl ApiTester {
                                 });
                             }
                         }))
-                        .item(PopupMenuItem::new("新建子文件夹").on_click({
-                            let folder = folder.clone();
-                            let weak_view = weak_view.clone();
-                            move |_, window, cx| {
-                                let _ = weak_view.update(cx, |this, cx| {
-                                    this.begin_create_folder(&folder, window, cx);
-                                });
-                            }
-                        }))
-                        .item(PopupMenuItem::new("重命名").on_click({
+                        .item(
+                            PopupMenuItem::new(text(language, "新建子文件夹")).on_click({
+                                let folder = folder.clone();
+                                let weak_view = weak_view.clone();
+                                move |_, window, cx| {
+                                    let _ = weak_view.update(cx, |this, cx| {
+                                        this.begin_create_folder(&folder, window, cx);
+                                    });
+                                }
+                            }),
+                        )
+                        .item(PopupMenuItem::new(text(language, "重命名")).on_click({
                             let folder = folder.clone();
                             let weak_view = weak_view.clone();
                             move |_, window, cx| {
@@ -1944,32 +2053,36 @@ impl ApiTester {
                                 });
                             }
                         }))
-                        .item(PopupMenuItem::new("移动到根目录").on_click({
-                            let folder = folder.clone();
-                            let weak_view = weak_view.clone();
-                            move |_, window, cx| {
-                                let _ = weak_view.update(cx, |this, cx| {
-                                    this.drop_tree_item(
-                                        &TreeItem::Folder(folder.clone()),
-                                        "",
-                                        None,
-                                        window,
-                                        cx,
-                                    );
-                                });
-                            }
-                        }))
+                        .item(
+                            PopupMenuItem::new(text(language, "移动到根目录")).on_click({
+                                let folder = folder.clone();
+                                let weak_view = weak_view.clone();
+                                move |_, window, cx| {
+                                    let _ = weak_view.update(cx, |this, cx| {
+                                        this.drop_tree_item(
+                                            &TreeItem::Folder(folder.clone()),
+                                            "",
+                                            None,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }
+                            }),
+                        )
                         .separator()
-                        .item(PopupMenuItem::new("删除文件夹").on_click({
-                            let folder = folder.clone();
-                            let weak_view = weak_view.clone();
-                            move |_, _, cx| {
-                                let _ = weak_view.update(cx, |this, cx| {
-                                    this.pending_delete_folder = Some(folder.clone());
-                                    cx.notify();
-                                });
-                            }
-                        }))
+                        .item(
+                            PopupMenuItem::new(text(language, "删除文件夹")).on_click({
+                                let folder = folder.clone();
+                                let weak_view = weak_view.clone();
+                                move |_, _, cx| {
+                                    let _ = weak_view.update(cx, |this, cx| {
+                                        this.pending_delete_folder = Some(folder.clone());
+                                        cx.notify();
+                                    });
+                                }
+                            }),
+                        )
                     }
                 });
             elements.push(folder_row.into_any_element());
@@ -2040,7 +2153,7 @@ impl ApiTester {
                         });
                     }
                 })
-                .child("根目录"),
+                .child(text(self.language, "根目录")),
         );
         list = list.children(
             root_requests
@@ -2058,7 +2171,7 @@ impl ApiTester {
                     .py_3()
                     .text_size(px(11.))
                     .text_color(rgb(0x85868b))
-                    .child("没有匹配的请求"),
+                    .child(text(self.language, "没有匹配的请求")),
             );
         }
         list = list.child(
@@ -2083,7 +2196,7 @@ impl ApiTester {
                         this.drop_tree_item(&drag.item, "", None, window, cx);
                     });
                 })
-                .child("拖到此处移至根目录"),
+                .child(text(self.language, "拖到此处移至根目录")),
         );
         list.into_any_element()
     }
@@ -2095,12 +2208,13 @@ impl ApiTester {
         dim: bool,
     ) -> impl IntoElement {
         let source = state.downgrade();
+        let language = self.language;
         div()
             .id(id)
             .test_support()
             .size_full()
             .context_menu(move |menu, _, _| {
-                menu.item(PopupMenuItem::new("复制").on_click({
+                menu.item(PopupMenuItem::new(text(language, "复制")).on_click({
                     let source = source.clone();
                     move |_, _, cx| {
                         if let Some(state) = source.upgrade() {
@@ -2121,9 +2235,10 @@ impl ApiTester {
 
     fn render_assertion_results(&self) -> AnyElement {
         if self.assertion_results.is_empty() {
-            return hint(
+            return hint(text(
+                self.language,
                 "在请求的“断言”页添加断言（例如 res.status eq 200），发送后在此查看结果。",
-            )
+            ))
             .into_any_element();
         }
         div()
@@ -2170,7 +2285,11 @@ impl ApiTester {
                                             } else {
                                                 rgb(0xf87171)
                                             })
-                                            .child(if result.passed { "通过" } else { "失败" }),
+                                            .child(if result.passed {
+                                                text(self.language, "通过")
+                                            } else {
+                                                text(self.language, "失败")
+                                            }),
                                     )
                                     .child(
                                         div()
@@ -2182,7 +2301,7 @@ impl ApiTester {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(rgb(0xa1a1aa))
-                                    .child(result.message.clone()),
+                                    .child(owned_text(self.language, result.message.clone())),
                             )
                     }),
             )
@@ -2193,14 +2312,18 @@ impl ApiTester {
         let passed = self.assertion_results.iter().filter(|r| r.passed).count();
         let total = self.assertion_results.len();
         let assertion_label = if total == 0 {
-            "断言".to_string()
+            text(self.language, "断言").to_string()
         } else {
-            format!("断言 ({passed}/{total})")
+            format!("{} ({passed}/{total})", text(self.language, "断言"))
         };
         let header_label = if self.response_header_count == 0 {
-            "响应头".to_string()
+            text(self.language, "响应头").to_string()
         } else {
-            format!("响应头 ({})", self.response_header_count)
+            format!(
+                "{} ({})",
+                text(self.language, "响应头"),
+                self.response_header_count
+            )
         };
         let content = match self.response_tab {
             ResponseTab::Body => self
@@ -2234,7 +2357,7 @@ impl ApiTester {
                     .border_color(rgb(0x303136))
                     .child(tab_button(
                         "response-tab-body",
-                        "响应体",
+                        text(self.language, "响应体"),
                         self.response_tab == ResponseTab::Body,
                         cx.listener(|this, _, _, cx| {
                             this.response_tab = ResponseTab::Body;
@@ -2252,7 +2375,7 @@ impl ApiTester {
                     ))
                     .child(tab_button(
                         "response-tab-timeline",
-                        "时间线",
+                        text(self.language, "时间线"),
                         self.response_tab == ResponseTab::Timeline,
                         cx.listener(|this, _, _, cx| {
                             this.response_tab = ResponseTab::Timeline;
@@ -2277,19 +2400,20 @@ impl ApiTester {
         for (index, body_type) in BodyType::ALL.into_iter().enumerate() {
             types = types.child(chip(
                 SharedString::from(format!("body-type-{index}")),
-                body_type.label(),
+                text(self.language, body_type.label()),
                 self.body_type == body_type,
                 cx.listener(move |this, _, window, cx| this.set_body_type(body_type, window, cx)),
             ));
         }
         if self.body_type == BodyType::Json {
-            types =
-                types.child(Button::new("format-json").label("格式化").on_click(
-                    cx.listener(|this, _, window, cx| this.format_json_body(window, cx)),
-                ));
+            types = types.child(
+                Button::new("format-json")
+                    .label(text(self.language, "格式化"))
+                    .on_click(cx.listener(|this, _, window, cx| this.format_json_body(window, cx))),
+            );
         }
         let content = match self.body_type {
-            BodyType::None => hint("此请求不发送请求体。").into_any_element(),
+            BodyType::None => hint(text(self.language, "此请求不发送请求体。")).into_any_element(),
             body_type => div()
                 .flex_1()
                 .min_h(px(0.))
@@ -2298,9 +2422,9 @@ impl ApiTester {
                 .gap_2()
                 .when(body_type.is_form(), |this| {
                     this.child(hint(if body_type == BodyType::Multipart {
-                        "每行一个字段：名称=值；上传文件写成 名称=@文件路径；以 # 或 // 开头的行会被忽略。"
+                        text(self.language, "每行一个字段：名称=值；上传文件写成 名称=@文件路径；以 # 或 // 开头的行会被忽略。")
                     } else {
-                        "每行一个字段：名称=值；以 # 或 // 开头的行会被忽略。"
+                        text(self.language, "每行一个字段：名称=值；以 # 或 // 开头的行会被忽略。")
                     }))
                 })
                 .child(div().flex_1().min_h(px(0.)).child(white_textarea(&self.body)))
@@ -2321,37 +2445,40 @@ impl ApiTester {
         for (index, auth_type) in AuthType::ALL.into_iter().enumerate() {
             types = types.child(chip(
                 SharedString::from(format!("auth-type-{index}")),
-                auth_type.label(),
+                text(self.language, auth_type.label()),
                 self.auth_type == auth_type,
                 cx.listener(move |this, _, window, cx| this.set_auth_type(auth_type, window, cx)),
             ));
         }
         let fields = match self.auth_type {
-            AuthType::None => div().child(hint("此请求不使用认证。")),
+            AuthType::None => div().child(hint(text(self.language, "此请求不使用认证。"))),
             AuthType::Bearer => div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(field_label("令牌"))
+                .child(field_label(text(self.language, "令牌")))
                 .child(white_input(&self.auth_token, "auth-token").mask_toggle())
-                .child(hint("将自动添加请求头 Authorization: Bearer <令牌>。")),
+                .child(hint(text(
+                    self.language,
+                    "将自动添加请求头 Authorization: Bearer <令牌>。",
+                ))),
             AuthType::Basic => div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(field_label("用户名"))
+                .child(field_label(text(self.language, "用户名")))
                 .child(white_input(&self.auth_username, "auth-username"))
-                .child(field_label("密码"))
+                .child(field_label(text(self.language, "密码")))
                 .child(white_input(&self.auth_password, "auth-password").mask_toggle()),
             AuthType::ApiKey => div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(field_label("键名"))
+                .child(field_label(text(self.language, "键名")))
                 .child(white_input(&self.auth_key, "auth-key"))
-                .child(field_label("键值"))
+                .child(field_label(text(self.language, "键值")))
                 .child(white_input(&self.auth_value, "auth-value").mask_toggle())
-                .child(field_label("添加到"))
+                .child(field_label(text(self.language, "添加到")))
                 .child(div().flex().gap_2().children(
                     [ApiKeyLocation::Header, ApiKeyLocation::Query].map(|location| {
                         chip(
@@ -2359,7 +2486,7 @@ impl ApiTester {
                                 ApiKeyLocation::Header => "api-key-header",
                                 ApiKeyLocation::Query => "api-key-query",
                             }),
-                            location.label(),
+                            text(self.language, location.label()),
                             self.api_key_location == location,
                             cx.listener(move |this, _, window, cx| {
                                 this.set_api_key_location(location, window, cx)
@@ -2377,9 +2504,10 @@ impl ApiTester {
             .gap_3()
             .child(types)
             .child(fields)
-            .child(hint(
+            .child(hint(text(
+                self.language,
                 "认证字段支持 {{变量}}。若请求头中已手动设置 Authorization，则以请求头为准。",
-            ))
+            )))
             .into_any_element()
     }
 
@@ -2391,16 +2519,16 @@ impl ApiTester {
             .flex()
             .flex_col()
             .gap_3()
-            .child(field_label("超时时间（毫秒）"))
+            .child(field_label(text(self.language, "超时时间（毫秒）")))
             .child(
                 div()
                     .w(px(220.))
                     .child(white_input(&self.timeout, "setting-timeout")),
             )
-            .child(hint("填 0 表示不限制超时。"))
+            .child(hint(text(self.language, "填 0 表示不限制超时。")))
             .child(toggle(
                 "setting-follow-redirects",
-                "自动跟随重定向",
+                text(self.language, "自动跟随重定向"),
                 self.follow_redirects,
                 cx.listener(|this, _, window, cx| {
                     this.follow_redirects = !this.follow_redirects;
@@ -2409,7 +2537,7 @@ impl ApiTester {
             ))
             .child(toggle(
                 "setting-verify-tls",
-                "验证 SSL/TLS 证书",
+                text(self.language, "验证 SSL/TLS 证书"),
                 self.verify_tls,
                 cx.listener(|this, _, window, cx| {
                     this.verify_tls = !this.verify_tls;
@@ -2423,7 +2551,7 @@ impl ApiTester {
         let active = self.environments.active.clone();
         let mut list = div().flex().flex_wrap().items_center().gap_2().child(chip(
             "env-chip-none",
-            "无环境",
+            text(self.language, "无环境"),
             active.is_none(),
             cx.listener(|this, _, window, cx| this.select_environment(None, window, cx)),
         ));
@@ -2444,14 +2572,14 @@ impl ApiTester {
             .gap_2()
             .child(
                 Button::new("env-create")
-                    .label("新建环境")
+                    .label(text(self.language, "新建环境"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.begin_environment_edit(EnvEdit::Create, window, cx)
                     })),
             )
             .child(
                 Button::new("env-rename")
-                    .label("重命名")
+                    .label(text(self.language, "重命名"))
                     .disabled(!has_active)
                     .on_click(cx.listener(|this, _, window, cx| {
                         if let Some(id) = this.environments.active.clone() {
@@ -2461,7 +2589,7 @@ impl ApiTester {
             )
             .child(
                 Button::new("env-delete")
-                    .label("删除")
+                    .label(text(self.language, "删除"))
                     .disabled(!has_active)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.pending_delete_env = true;
@@ -2485,12 +2613,17 @@ impl ApiTester {
                     .items_center()
                     .gap_2()
                     .child(div().w(px(220.)).child(white_input(input, "env-name")))
-                    .child(Button::new("env-save").primary().label("保存").on_click(
-                        cx.listener(|this, _, window, cx| this.save_environment_name(window, cx)),
-                    ))
+                    .child(
+                        Button::new("env-save")
+                            .primary()
+                            .label(text(self.language, "保存"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.save_environment_name(window, cx)
+                            })),
+                    )
                     .child(
                         Button::new("env-cancel")
-                            .label("取消")
+                            .label(text(self.language, "取消"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.env_edit = None;
                                 this.env_name_input = None;
@@ -2502,39 +2635,45 @@ impl ApiTester {
         if self.pending_delete_env
             && let Some(environment) = self.active_environment()
         {
-            panel =
-                panel.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .text_size(px(12.))
-                        .text_color(rgb(0xf87171))
-                        .child(format!("确认删除环境“{}”？", environment.name))
-                        .child(
-                            Button::new("env-confirm-delete")
-                                .danger()
-                                .label("删除")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.delete_active_environment(window, cx)
-                                })),
-                        )
-                        .child(Button::new("env-cancel-delete").label("取消").on_click(
-                            cx.listener(|this, _, _, cx| {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(12.))
+                    .text_color(rgb(0xf87171))
+                    .child(if self.language == Language::English {
+                        format!("Delete environment “{}”?", environment.name)
+                    } else {
+                        format!("确认删除环境“{}”？", environment.name)
+                    })
+                    .child(
+                        Button::new("env-confirm-delete")
+                            .danger()
+                            .label(text(self.language, "删除"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.delete_active_environment(window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("env-cancel-delete")
+                            .label(text(self.language, "取消"))
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.pending_delete_env = false;
                                 cx.notify();
-                            }),
-                        )),
-                );
+                            })),
+                    ),
+            );
         }
         panel = panel.child(hint(
-            "在地址、参数、请求头、请求体、认证、断言中用 {{变量名}} 引用变量。内置变量：{{$timestamp}}、{{$isoTimestamp}}、{{$randomInt}}、{{$guid}}。",
+            text(self.language, "在地址、参数、请求头、请求体、认证、断言中用 {{变量名}} 引用变量。内置变量：{{$timestamp}}、{{$isoTimestamp}}、{{$randomInt}}、{{$guid}}。"),
         ));
         if has_active {
             panel = panel
-                .child(hint(
+                .child(hint(text(
+                    self.language,
                     "每行一个变量：名称=值；以 # 或 // 开头的行会被忽略。修改后自动保存。",
-                ))
+                )))
                 .child(
                     div()
                         .flex_1()
@@ -2542,7 +2681,10 @@ impl ApiTester {
                         .child(white_textarea(&self.env_variables)),
                 );
         } else {
-            panel = panel.child(hint("当前未选择环境。新建或选择一个环境后即可编辑变量。"));
+            panel = panel.child(hint(text(
+                self.language,
+                "当前未选择环境。新建或选择一个环境后即可编辑变量。",
+            )));
         }
         panel.into_any_element()
     }
@@ -2551,18 +2693,27 @@ impl ApiTester {
         match self.active_tab {
             RequestTab::Body => self.render_body_tab(cx),
             RequestTab::Headers => with_hint(
-                "每行一个请求头：名称: 值；以 # 或 // 开头的行不会发送。",
+                text(
+                    self.language,
+                    "每行一个请求头：名称: 值；以 # 或 // 开头的行不会发送。",
+                ),
                 white_textarea(&self.headers),
             ),
             RequestTab::Auth => self.render_auth_tab(cx),
             RequestTab::Assertions => with_hint(
-                "格式：目标 运算符 期望值。目标：res.status、res.responseTime、res.headers.名称、res.body、res.body.路径（如 res.body.data[0].id）。运算符：eq neq gt gte lt lte contains notContains startsWith endsWith exists notExists isEmpty isNotEmpty。",
+                text(
+                    self.language,
+                    "格式：目标 运算符 期望值。目标：res.status、res.responseTime、res.headers.名称、res.body、res.body.路径（如 res.body.data[0].id）。运算符：eq neq gt gte lt lte contains notContains startsWith endsWith exists notExists isEmpty isNotEmpty。",
+                ),
                 white_textarea(&self.assertions),
             ),
             RequestTab::Settings => self.render_settings_tab(cx),
             RequestTab::Environment => self.render_environment_tab(cx),
             RequestTab::Params => with_hint(
-                "每行一个参数：名称=值，会自动编码并追加到地址；以 # 或 // 开头的行不会发送。",
+                text(
+                    self.language,
+                    "每行一个参数：名称=值，会自动编码并追加到地址；以 # 或 // 开头的行不会发送。",
+                ),
                 white_textarea(&self.params),
             ),
         }
@@ -2571,8 +2722,8 @@ impl ApiTester {
     fn render_environment_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let weak_view = cx.entity().downgrade();
         let label = match self.active_environment() {
-            Some(environment) => format!("环境：{}", environment.name),
-            None => "无环境".to_string(),
+            Some(environment) => format!("{}: {}", text(self.language, "环境"), environment.name),
+            None => text(self.language, "无环境").to_string(),
         };
         let active = self.environments.active.clone();
         let environments = self
@@ -2581,10 +2732,11 @@ impl ApiTester {
             .iter()
             .map(|environment| (environment.id.clone(), environment.name.clone()))
             .collect::<Vec<_>>();
+        let language = self.language;
         Button::new("env-switcher")
             .label(label)
             .dropdown_menu(move |mut menu, _, _| {
-                let entries = std::iter::once((None, "无环境".to_string())).chain(
+                let entries = std::iter::once((None, text(language, "无环境").to_string())).chain(
                     environments
                         .iter()
                         .map(|(id, name)| (Some(id.clone()), name.clone())),
@@ -2603,12 +2755,14 @@ impl ApiTester {
                 }
                 let weak_view = weak_view.clone();
                 menu.separator()
-                    .item(PopupMenuItem::new("管理环境").on_click(move |_, _, cx| {
-                        let _ = weak_view.update(cx, |this, cx| {
-                            this.active_tab = RequestTab::Environment;
-                            cx.notify();
-                        });
-                    }))
+                    .item(PopupMenuItem::new(text(language, "管理环境")).on_click(
+                        move |_, _, cx| {
+                            let _ = weak_view.update(cx, |this, cx| {
+                                this.active_tab = RequestTab::Environment;
+                                cx.notify();
+                            });
+                        },
+                    ))
             })
     }
 }
@@ -2635,7 +2789,7 @@ impl Render for ApiTester {
                     format!("{} / {}", request.folder.replace('/', " / "), request.name)
                 }
             })
-            .unwrap_or_else(|| "未命名请求".into());
+            .unwrap_or_else(|| text(self.language, "未命名请求").into());
 
         div()
             .size_full()
@@ -2683,7 +2837,7 @@ impl Render for ApiTester {
                                     .test_support()
                                     .text_size(px(11.))
                                     .text_color(rgb(0xf5b48a))
-                                    .child("大明哥专用版本 😊"),
+                                    .child(text(self.language, "大明哥专用版本 😊")),
                             ),
                     )
                     .child(div().h(px(1.)).bg(rgb(0x303136)))
@@ -2698,22 +2852,26 @@ impl Render for ApiTester {
                             .text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(0x85868b))
-                            .child("本地请求")
+                            .child(text(self.language, "本地请求"))
                             .child(
                                 div()
                                     .flex()
                                     .gap_1()
-                                    .child(Button::new("create-folder").label("文件夹+").on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            let parent = this.active_folder.clone();
-                                            this.begin_create_folder(&parent, window, cx);
-                                        }),
-                                    ))
-                                    .child(Button::new("create-request").label("请求+").on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.create_request(window, cx);
-                                        }),
-                                    )),
+                                    .child(
+                                        Button::new("create-folder")
+                                            .label(text(self.language, "文件夹+"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                let parent = this.active_folder.clone();
+                                                this.begin_create_folder(&parent, window, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("create-request")
+                                            .label(text(self.language, "请求+"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.create_request(window, cx);
+                                            })),
+                                    ),
                             ),
                     )
                     .child(
@@ -2747,14 +2905,25 @@ impl Render for ApiTester {
                             .border_color(rgb(0x303136))
                             .text_size(px(11.))
                             .text_color(rgb(0x77787e))
-                            .child(format!(
-                                "当前位置：{}",
-                                if self.active_folder.is_empty() {
-                                    "根目录".to_owned()
-                                } else {
-                                    self.active_folder.replace('/', " / ")
-                                }
-                            )),
+                            .child(if self.language == Language::English {
+                                format!(
+                                    "Location: {}",
+                                    if self.active_folder.is_empty() {
+                                        text(self.language, "根目录").to_owned()
+                                    } else {
+                                        self.active_folder.replace('/', " / ")
+                                    }
+                                )
+                            } else {
+                                format!(
+                                    "当前位置：{}",
+                                    if self.active_folder.is_empty() {
+                                        "根目录".to_owned()
+                                    } else {
+                                        self.active_folder.replace('/', " / ")
+                                    }
+                                )
+                            }),
                     ),
             )
             .child(
@@ -2831,11 +3000,11 @@ impl Render for ApiTester {
                                     )
                                     .when(self.is_loading, |this| {
                                         this.child(
-                                            Button::new("cancel-request").label("取消").on_click(
-                                                cx.listener(|this, _, window, cx| {
+                                            Button::new("cancel-request")
+                                                .label(text(self.language, "取消"))
+                                                .on_click(cx.listener(|this, _, window, cx| {
                                                     this.cancel_request(window, cx);
-                                                }),
-                                            ),
+                                                })),
                                         )
                                     })
                                     .child(
@@ -2843,9 +3012,9 @@ impl Render for ApiTester {
                                             .primary()
                                             .px_5()
                                             .label(if self.is_loading {
-                                                "发送中…"
+                                                text(self.language, "发送中…")
                                             } else {
-                                                "发送"
+                                                text(self.language, "发送")
                                             })
                                             .disabled(self.is_loading)
                                             .on_click(cx.listener(|this, _, window, cx| {
@@ -2876,7 +3045,7 @@ impl Render for ApiTester {
                                             .border_color(rgb(0x303136))
                                             .child(tab_button(
                                                 "request-tab-body",
-                                                "请求体",
+                                                text(self.language, "请求体"),
                                                 self.active_tab == RequestTab::Body,
                                                 cx.listener(|this, _, _, cx| {
                                                     this.active_tab = RequestTab::Body;
@@ -2885,7 +3054,7 @@ impl Render for ApiTester {
                                             ))
                                             .child(tab_button(
                                                 "request-tab-headers",
-                                                "请求头",
+                                                text(self.language, "请求头"),
                                                 self.active_tab == RequestTab::Headers,
                                                 cx.listener(|this, _, _, cx| {
                                                     this.active_tab = RequestTab::Headers;
@@ -2894,7 +3063,7 @@ impl Render for ApiTester {
                                             ))
                                             .child(tab_button(
                                                 "request-tab-auth",
-                                                "认证",
+                                                text(self.language, "认证"),
                                                 self.active_tab == RequestTab::Auth,
                                                 cx.listener(|this, _, _, cx| {
                                                     this.active_tab = RequestTab::Auth;
@@ -2903,7 +3072,7 @@ impl Render for ApiTester {
                                             ))
                                             .child(tab_button(
                                                 "request-tab-assertions",
-                                                "断言",
+                                                text(self.language, "断言"),
                                                 self.active_tab == RequestTab::Assertions,
                                                 cx.listener(|this, _, _, cx| {
                                                     this.active_tab = RequestTab::Assertions;
@@ -2912,7 +3081,7 @@ impl Render for ApiTester {
                                             ))
                                             .child(tab_button(
                                                 "request-tab-settings",
-                                                "设置",
+                                                text(self.language, "设置"),
                                                 self.active_tab == RequestTab::Settings,
                                                 cx.listener(|this, _, _, cx| {
                                                     this.active_tab = RequestTab::Settings;
@@ -2921,7 +3090,7 @@ impl Render for ApiTester {
                                             ))
                                             .child(tab_button(
                                                 "request-tab-environment",
-                                                "环境",
+                                                text(self.language, "环境"),
                                                 self.active_tab == RequestTab::Environment,
                                                 cx.listener(|this, _, _, cx| {
                                                     this.active_tab = RequestTab::Environment;
@@ -2930,7 +3099,7 @@ impl Render for ApiTester {
                                             ))
                                             .child(tab_button(
                                                 "request-tab-params",
-                                                "参数",
+                                                text(self.language, "参数"),
                                                 self.active_tab == RequestTab::Params,
                                                 cx.listener(|this, _, _, cx| {
                                                     this.active_tab = RequestTab::Params;
@@ -2972,7 +3141,7 @@ impl Render for ApiTester {
                                                         div()
                                                             .text_size(px(12.))
                                                             .font_weight(FontWeight::SEMIBOLD)
-                                                            .child("响应"),
+                                                            .child(text(self.language, "响应")),
                                                     )
                                                     .when_some(
                                                         self.response_status.as_ref(),
@@ -3043,8 +3212,12 @@ fn timestamp_now() -> u64 {
         .as_millis() as u64
 }
 
-fn format_timestamp(timestamp: u64) -> String {
-    format!("{timestamp}（Unix 毫秒）")
+fn format_timestamp(timestamp: u64, language: Language) -> String {
+    if language == Language::English {
+        format!("{timestamp} (Unix milliseconds)")
+    } else {
+        format!("{timestamp}（Unix 毫秒）")
+    }
 }
 
 fn tab_button(
@@ -3178,16 +3351,18 @@ fn with_hint(text: &'static str, content: impl IntoElement) -> AnyElement {
 #[cfg(all(test, feature = "ui-tests"))]
 mod ui_tests;
 
-const WINDOW_TITLE: &str = "Hx6Zip - API 测试工具";
-
-pub fn run() {
+pub fn run(language: Language) {
+    let window_title = text(language, "Hx6Zip - API 测试工具");
     let _store_lock = match RequestStore::acquire_lock() {
         Ok(lock) => lock,
         Err(StoreLockError::AlreadyOpen) => {
-            if !focus_existing_window() {
+            if !focus_existing_window(window_title) {
                 rfd::MessageDialog::new()
-                    .set_title(WINDOW_TITLE)
-                    .set_description("API 测试工具已打开，请从任务栏切换到已有窗口。")
+                    .set_title(window_title)
+                    .set_description(text(
+                        language,
+                        "API 测试工具已打开，请从任务栏切换到已有窗口。",
+                    ))
                     .set_level(rfd::MessageLevel::Info)
                     .show();
             }
@@ -3195,15 +3370,15 @@ pub fn run() {
         }
         Err(StoreLockError::Unavailable(error)) => {
             rfd::MessageDialog::new()
-                .set_title(WINDOW_TITLE)
-                .set_description(error)
+                .set_title(window_title)
+                .set_description(owned_text(language, error))
                 .set_level(rfd::MessageLevel::Error)
                 .show();
             return;
         }
     };
 
-    application().with_assets(assets::Assets).run(|cx| {
+    application().with_assets(assets::Assets).run(move |cx| {
         init(cx);
         Theme::update(cx, |theme| {
             theme.colors.foreground = rgb(0x111827).into();
@@ -3215,7 +3390,7 @@ pub fn run() {
         Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
         let window_options = WindowOptions {
             titlebar: Some(TitlebarOptions {
-                title: Some(WINDOW_TITLE.into()),
+                title: Some(window_title.into()),
                 appears_transparent: false,
                 ..Default::default()
             }),
@@ -3230,14 +3405,14 @@ pub fn run() {
         open_window(window_options, cx, |window, cx| {
             #[cfg(windows)]
             crate::window_icon::set_window_icon(window).expect("无法设置 API 测试工具窗口图标");
-            cx.new(|cx| ApiTester::new(window, cx))
+            cx.new(|cx| ApiTester::new(window, cx, language))
         })
         .expect("无法打开 API 测试工具窗口");
     });
 }
 
 #[cfg(windows)]
-fn focus_existing_window() -> bool {
+fn focus_existing_window(title: &str) -> bool {
     use windows::{
         Win32::UI::WindowsAndMessaging::{
             FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
@@ -3245,7 +3420,7 @@ fn focus_existing_window() -> bool {
         core::HSTRING,
     };
 
-    let Ok(window) = (unsafe { FindWindowW(None, &HSTRING::from(WINDOW_TITLE)) }) else {
+    let Ok(window) = (unsafe { FindWindowW(None, &HSTRING::from(title)) }) else {
         return false;
     };
     unsafe {
@@ -3257,6 +3432,6 @@ fn focus_existing_window() -> bool {
 }
 
 #[cfg(not(windows))]
-fn focus_existing_window() -> bool {
+fn focus_existing_window(_title: &str) -> bool {
     false
 }

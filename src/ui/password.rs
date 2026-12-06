@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use hx6zip::archive::{Cancelled, PasswordPrompt};
 
-use super::AppView;
+use super::{AppView, localization::text};
 
 pub(super) struct PasswordRequest {
     path: PathBuf,
@@ -63,19 +63,32 @@ impl AppView {
         };
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("请输入压缩包密码")
+                .placeholder(text(self.language, "请输入压缩包密码"))
                 .masked(true)
         });
         let initial_focus = Cell::new(true);
-        let description = format!(
-            "{}\n{}",
-            request.path.display(),
-            if request.retry {
-                "密码不正确，请重新输入。若密码确认无误，压缩包可能已损坏。"
-            } else {
-                "此压缩包已加密，请输入密码后继续。"
-            },
-        );
+        let description = if self.language == super::localization::Language::English {
+            format!(
+                "{}\n{}",
+                request.path.display(),
+                if request.retry {
+                    "The password is incorrect. If it is correct, the archive may be damaged."
+                } else {
+                    "This archive is encrypted. Enter its password to continue."
+                }
+            )
+        } else {
+            format!(
+                "{}\n{}",
+                request.path.display(),
+                if request.retry {
+                    "密码不正确，请重新输入。若密码确认无误，压缩包可能已损坏。"
+                } else {
+                    "此压缩包已加密，请输入密码后继续。"
+                }
+            )
+        };
+        let language = self.language;
         window.open_alert_dialog(cx, move |dialog, window, cx| {
             if initial_focus.replace(false) {
                 input.focus_handle(cx).focus(window, cx);
@@ -85,12 +98,12 @@ impl AppView {
             let confirm_input = input.clone();
             let close_input = input.clone();
             dialog
-                .title("输入压缩包密码")
+                .title(text(language, "输入压缩包密码"))
                 .description(description.clone())
                 .centered()
                 .show_cancel(true)
-                .ok_text("确定")
-                .cancel_text("取消")
+                .ok_text(text(language, "确定"))
+                .cancel_text(text(language, "取消"))
                 .child(Input::new(&input).mask_toggle())
                 .on_ok(move |_, _, cx| {
                     let password = confirm_input.read(cx).value().to_string();

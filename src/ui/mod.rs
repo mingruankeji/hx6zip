@@ -1,11 +1,12 @@
 #[cfg(windows)]
 mod archive_drag;
 mod explorer;
+pub(crate) mod localization;
 mod overwrite;
 mod password;
 mod progress;
 mod render;
-mod settings;
+pub(crate) mod settings;
 
 use std::{
     collections::BTreeSet,
@@ -29,10 +30,11 @@ use gpui_kit::{
 };
 use hx6zip::archive::{
     ArchiveFormat, ArchiveInfo, ArchiveTree, CancellationToken, Cancelled, CreateOptions,
-    ExtractOptions, IntegrityMode, JobControl, Progress, SUPPORTED_EXTENSIONS, SourceFilters,
-    create_archive, create_archive_auto, create_archives_separately, inspect_archive,
-    smart_destination,
+    ExtractOptions, IntegrityMode, JobControl, Progress, SUPPORTED_EXTENSIONS, SevenZipMode,
+    SourceFilters, create_archive, create_archive_auto, create_archives_separately,
+    inspect_archive, smart_destination,
 };
+use localization::{Language, owned_text, text};
 use progress::{CompressionTiming, is_verification};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -125,7 +127,7 @@ impl ProgressDispatch {
 pub struct AppView {
     explorer: explorer::Explorer,
     exported_entries: Vec<hx6zip::archive::ExportedEntries>,
-    api_tool_launcher: fn() -> Result<()>,
+    api_tool_launcher: fn(Language) -> Result<()>,
     shell_setup: Option<ShellSetup>,
     shell_progress: bool,
     shell_extract: bool,
@@ -145,6 +147,7 @@ pub struct AppView {
     sources: Vec<PathBuf>,
     destination: Option<PathBuf>,
     format: ArchiveFormat,
+    sevenzip_mode: SevenZipMode,
     overwrite_create: bool,
     overwrite_dialog: overwrite::OverwriteDialog,
     password_prompt: hx6zip::archive::PasswordPrompt,
@@ -153,6 +156,7 @@ pub struct AppView {
     open_after_extract: bool,
     dark: bool,
     integrity_mode: IntegrityMode,
+    language: Language,
     source_filters: SourceFilters,
     settings_path: Option<PathBuf>,
     status: String,
@@ -171,24 +175,35 @@ pub struct AppView {
 
 impl AppView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索压缩包中的文件"));
+        let settings_path = if cfg!(test) {
+            None
+        } else {
+            settings::settings_path()
+        };
+        let stored_settings = settings::load(settings_path.as_deref());
+        let language = stored_settings.language;
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(text(language, "搜索压缩包中的文件"))
+        });
         let archive_password = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("压缩包密码（如需要）")
+                .placeholder(text(language, "压缩包密码（如需要）"))
                 .masked(true)
         });
         let create_password = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("留空则不加密")
+                .placeholder(text(language, "留空则不加密"))
                 .masked(true)
         });
         let confirm_password = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("再次输入密码")
+                .placeholder(text(language, "再次输入密码"))
                 .masked(true)
         });
         let search_subscription = cx.observe(&search, |_, _, cx| cx.notify());
-        let split_destination = cx.new(|cx| InputState::new(window, cx));
+        let split_destination = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(text(language, "输入分割目标文件夹"))
+        });
         let split_size = cx.new(|cx| {
             SelectState::new(
                 SearchableVec::new(
@@ -202,14 +217,7 @@ impl AppView {
                 cx,
             )
         });
-        let explorer = explorer::Explorer::new(window, cx);
-        // Tests must not read or write the user's real settings.
-        let settings_path = if cfg!(test) {
-            None
-        } else {
-            settings::settings_path()
-        };
-        let stored_settings = settings::load(settings_path.as_deref());
+        let explorer = explorer::Explorer::new(window, cx, language);
         let password_prompt = Self::password_prompt(cx);
         Self {
             explorer,
@@ -234,17 +242,19 @@ impl AppView {
             sources: Vec::new(),
             destination: None,
             format: ArchiveFormat::Zip,
+            sevenzip_mode: SevenZipMode::Fast,
             overwrite_create: false,
-            overwrite_dialog: overwrite::OverwriteDialog::new(window),
+            overwrite_dialog: overwrite::OverwriteDialog::new(window, language),
             password_prompt,
             password_request: None,
             smart_extract: true,
             open_after_extract: false,
             dark: false,
+            language,
             integrity_mode: stored_settings.integrity_mode,
             source_filters: stored_settings.source_filters,
             settings_path,
-            status: "双击浏览文件，右键选择压缩或解压操作。".to_owned(),
+            status: text(language, "双击浏览文件，右键选择压缩或解压操作。").to_owned(),
             status_is_error: false,
             progress: None,
             verify_progress: None,
@@ -260,7 +270,7 @@ impl AppView {
     }
 
     fn set_status(&mut self, message: impl Into<String>, is_error: bool, cx: &mut Context<Self>) {
-        self.status = message.into();
+        self.status = owned_text(self.language, message.into());
         self.status_is_error = is_error;
         cx.notify();
     }
@@ -268,6 +278,46 @@ impl AppView {
     fn password(input: &Entity<InputState>, cx: &App) -> Option<String> {
         let value = input.read(cx).value().to_string();
         (!value.is_empty()).then_some(value)
+    }
+
+    fn set_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
+        let language_changed = self.language != language;
+        let settings = settings::Settings {
+            language,
+            integrity_mode: self.integrity_mode,
+            source_filters: self.source_filters,
+        };
+        match settings::save(self.settings_path.as_deref(), settings) {
+            Ok(()) => {
+                self.language = language;
+                if language_changed {
+                    self.search.update(cx, |input, cx| {
+                        input.set_placeholder(text(language, "搜索压缩包中的文件"), window, cx)
+                    });
+                    self.archive_password.update(cx, |input, cx| {
+                        input.set_placeholder(text(language, "压缩包密码（如需要）"), window, cx)
+                    });
+                    self.create_password.update(cx, |input, cx| {
+                        input.set_placeholder(text(language, "留空则不加密"), window, cx)
+                    });
+                    self.confirm_password.update(cx, |input, cx| {
+                        input.set_placeholder(text(language, "再次输入密码"), window, cx)
+                    });
+                    self.split_destination.update(cx, |input, cx| {
+                        input.set_placeholder(text(language, "输入分割目标文件夹"), window, cx)
+                    });
+                    self.explorer.set_language(language, window, cx);
+                    self.overwrite_dialog.set_language(language);
+                }
+                let message = if language_changed {
+                    text(language, "界面语言已切换，并已保存。")
+                } else {
+                    text(language, "语言偏好已保存。")
+                };
+                self.set_status(message, false, cx);
+            }
+            Err(error) => self.set_status(format!("{error:#}"), true, cx),
+        }
     }
 
     pub fn configure_split(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -392,6 +442,7 @@ impl AppView {
         format: ArchiveFormat,
         cx: &mut Context<Self>,
     ) {
+        self.sevenzip_mode = SevenZipMode::Fast;
         self.shell_progress = true;
         self.page = Page::Create;
         self.format = format;
@@ -431,6 +482,7 @@ impl AppView {
     }
 
     pub fn configure_create_from_sources(&mut self, sources: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.sevenzip_mode = SevenZipMode::Fast;
         self.shell_setup = Some(ShellSetup::Create);
         self.shell_custom = true;
         self.page = Page::Create;
@@ -645,9 +697,16 @@ impl AppView {
 
     fn set_format(&mut self, format: ArchiveFormat, cx: &mut Context<Self>) {
         self.format = format;
+        self.sevenzip_mode = SevenZipMode::Fast;
         if let Some(path) = &mut self.destination {
             path.set_extension(format.extension());
         }
+        cx.notify();
+    }
+
+    fn set_sevenzip_mode(&mut self, mode: SevenZipMode, cx: &mut Context<Self>) {
+        self.set_format(ArchiveFormat::SevenZip, cx);
+        self.sevenzip_mode = mode;
         cx.notify();
     }
 
@@ -806,6 +865,11 @@ impl AppView {
         let worker_cancellation = cancellation.clone();
         let integrity = self.integrity_mode;
         let source_filters = self.source_filters;
+        let sevenzip_mode = if kind == JobKind::Create && self.format == ArchiveFormat::SevenZip {
+            self.sevenzip_mode
+        } else {
+            SevenZipMode::Fast
+        };
         let password_prompt = self.password_prompt.clone();
         let (sender, receiver) = async_channel::bounded(1);
         let started_at = Instant::now();
@@ -823,6 +887,7 @@ impl AppView {
                 })
                 .with_integrity(integrity)
                 .with_source_filters(source_filters)
+                .with_sevenzip_mode(sevenzip_mode)
                 .with_password_prompt(password_prompt);
                 let result = operation(control.clone());
                 let finished_at = Instant::now();
@@ -1163,7 +1228,7 @@ impl AppView {
     fn apply_progress(&mut self, progress: Progress) {
         if self.job_kind == JobKind::Drag && self.job_timing.is_none() {
             self.job_timing = Some(CompressionTiming::new(Instant::now()));
-            self.status = "正在提取拖放文件…".to_owned();
+            self.status = owned_text(self.language, "正在提取拖放文件…".to_owned());
         }
         // Verification events go to their own progress section; separate compression keeps a
         // single combined line.
@@ -1274,6 +1339,7 @@ impl AppView {
             return;
         }
         let settings = settings::Settings {
+            language: self.language,
             integrity_mode: mode,
             source_filters: self.source_filters,
         };
@@ -1299,6 +1365,7 @@ impl AppView {
             return;
         }
         let settings = settings::Settings {
+            language: self.language,
             integrity_mode: self.integrity_mode,
             source_filters,
         };
@@ -1306,7 +1373,10 @@ impl AppView {
             Ok(()) => {
                 self.source_filters = source_filters;
                 self.set_status(
-                    "压缩源文件忽略选项已保存，此后的压缩任务将应用这些设置。",
+                    text(
+                        self.language,
+                        "压缩源文件忽略选项已保存，此后的压缩任务将应用这些设置。",
+                    ),
                     false,
                     cx,
                 );
@@ -1403,24 +1473,33 @@ const ACKNOWLEDGED_LIBRARIES: &[(&str, &str)] = &[
     ("async-channel", "后台任务通信"),
 ];
 
-fn about_text() -> String {
-    let mut text = format!(
-        "Hx6Zip {}\n本地桌面压缩文件管理器与 API 测试工具\n\n作者：{AUTHOR}\n\n感谢以下开源项目：\n",
-        env!("CARGO_PKG_VERSION")
-    );
+fn about_text(language: Language) -> String {
+    let mut result = if language == Language::English {
+        format!(
+            "Hx6Zip {}\nLocal desktop archive manager and API tester\n\nAuthor: {AUTHOR}\n\nThanks to these open-source projects:\n",
+            env!("CARGO_PKG_VERSION")
+        )
+    } else {
+        format!(
+            "Hx6Zip {}\n本地桌面压缩文件管理器与 API 测试工具\n\n作者：{AUTHOR}\n\n感谢以下开源项目：\n",
+            env!("CARGO_PKG_VERSION")
+        )
+    };
     for (name, purpose) in ACKNOWLEDGED_LIBRARIES {
-        text.push_str(&format!("• {name} — {purpose}\n"));
+        result.push_str(&format!("• {name} — {}\n", text(language, purpose)));
     }
-    text.push_str(
-        "\n以及它们依赖的众多开源库。各项目的许可证见安装目录中的 THIRD_PARTY_NOTICES.txt。",
-    );
-    text
+    result.push_str(if language == Language::English {
+        "\nAnd the many open-source libraries they depend on. See THIRD_PARTY_NOTICES.txt in the installation directory for their licenses."
+    } else {
+        "\n以及它们依赖的众多开源库。各项目的许可证见安装目录中的 THIRD_PARTY_NOTICES.txt。"
+    });
+    result
 }
 
-fn show_about() {
+fn show_about(language: Language) {
     rfd::MessageDialog::new()
-        .set_title("关于 Hx6Zip")
-        .set_description(about_text())
+        .set_title(text(language, "关于 Hx6Zip"))
+        .set_description(about_text(language))
         .set_level(rfd::MessageLevel::Info)
         .show();
 }
@@ -1448,9 +1527,47 @@ mod tests {
 
     use super::{JobEvent, ProgressDispatch};
 
+    #[gpui_kit::test]
+    fn sevenzip_modes_select_fast_by_default_and_can_switch_to_high_compression(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::AppView;
+        use gpui_kit::{base::Root, *};
+        use hx6zip::archive::{ArchiveFormat, SevenZipMode};
+
+        cx.update(gpui_kit::init);
+        let (root, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| AppView::new(window, cx));
+            Root::new(view, window, cx)
+        });
+        let view = root.read_with(cx, |root, _| {
+            root.view().clone().downcast::<AppView>().unwrap()
+        });
+        view.update(cx, |app, cx| {
+            app.destination = Some(std::path::PathBuf::from(r"C:\archives\output.zip"));
+            let integrity = app.integrity_mode;
+            assert_eq!(app.sevenzip_mode, SevenZipMode::Fast);
+            app.set_sevenzip_mode(SevenZipMode::HighCompression, cx);
+            assert_eq!(app.format, ArchiveFormat::SevenZip);
+            assert_eq!(app.sevenzip_mode, SevenZipMode::HighCompression);
+            assert_eq!(app.destination.as_ref().unwrap().extension().unwrap(), "7z");
+            assert_eq!(app.integrity_mode, integrity);
+            app.set_format(ArchiveFormat::SevenZip, cx);
+            assert_eq!(app.sevenzip_mode, SevenZipMode::Fast);
+            app.set_sevenzip_mode(SevenZipMode::HighCompression, cx);
+            app.set_format(ArchiveFormat::Zip, cx);
+            assert_eq!(app.sevenzip_mode, SevenZipMode::Fast);
+            app.set_sevenzip_mode(SevenZipMode::HighCompression, cx);
+            app.configure_create_from_sources(vec![r"C:\archives\input.txt".into()], cx);
+            assert_eq!(app.format, ArchiveFormat::Zip);
+            assert_eq!(app.sevenzip_mode, SevenZipMode::Fast);
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
     #[test]
     fn about_names_author_version_and_direct_dependencies() {
-        let text = super::about_text();
+        let text = super::about_text(super::Language::Chinese);
         assert!(text.contains("作者：大明哥"));
         assert!(text.contains(env!("CARGO_PKG_VERSION")));
         for dependency in [
@@ -1935,6 +2052,7 @@ mod tests {
         assert_eq!(
             settings::load(Some(&path)),
             settings::Settings {
+                language: super::Language::system_default(),
                 integrity_mode: IntegrityMode::Normal,
                 source_filters: SourceFilters {
                     ignore_common_cache_dirs: true,

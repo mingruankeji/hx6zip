@@ -3411,6 +3411,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sevenz-rust2",
+ "sys-locale",
  "tar",
  "tempfile",
  "unrar-ng-sys",

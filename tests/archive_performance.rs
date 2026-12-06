@@ -13,7 +13,7 @@ use std::{
 
 use hx6zip::archive::{
     ArchiveFormat, CancellationToken, CreateOptions, ExtractOptions, IntegrityMode, JobControl,
-    create_archive, export_entries, extract_archive, inspect_archive,
+    SevenZipMode, create_archive, export_entries, extract_archive, inspect_archive,
 };
 use tempfile::TempDir;
 
@@ -640,7 +640,7 @@ fn compare_zip_workload(
     );
 }
 
-/// PeaZip's default "Normal" LZMA2 switches (peach.pas: level, dictionary, fast bytes, solid).
+/// PeaZip's explicitly selected "Normal" LZMA2 switches.
 const PEAZIP_7Z_NORMAL: [&str; 7] = [
     "-t7z",
     "-m0=LZMA2",
@@ -651,6 +651,16 @@ const PEAZIP_7Z_NORMAL: [&str; 7] = [
     "-mmt=on",
 ];
 
+const PEAZIP_7Z_FAST: [&str; 7] = [
+    "-t7z",
+    "-m0=LZMA2",
+    "-mx3",
+    "-md=4m",
+    "-mfb=32",
+    "-ms=1g",
+    "-mmt=on",
+];
+
 fn compare_sevenzip_workload(
     root: &Path,
     seven_zip: &std::ffi::OsStr,
@@ -658,7 +668,9 @@ fn compare_sevenzip_workload(
     file_count: usize,
     file_size: usize,
     repeated: bool,
+    configuration: (&[&str], SevenZipMode),
 ) {
+    let (switches, mode) = configuration;
     let source = root.join(name);
     fs::create_dir(&source).unwrap();
     for index in 0..file_count {
@@ -683,7 +695,7 @@ fn compare_sevenzip_workload(
                 password: None,
                 overwrite: false,
             },
-            &JobControl::default(),
+            &JobControl::default().with_sevenzip_mode(mode),
         )
         .unwrap();
         hx6zip.push(started.elapsed());
@@ -692,7 +704,7 @@ fn compare_sevenzip_workload(
             Command::new(seven_zip)
                 .current_dir(root)
                 .arg("a")
-                .args(PEAZIP_7Z_NORMAL)
+                .args(switches)
                 .args(["-y", "-bd"])
                 .arg(&external_archive)
                 .arg(name),
@@ -707,7 +719,7 @@ fn compare_sevenzip_workload(
     let input = (file_count * file_size) as f64 / (1024.0 * 1024.0);
     let (hx6zip, external) = (median_seconds(hx6zip), median_seconds(external));
     println!(
-        "{name:12} 7z median of 3: Hx6Zip={hx6zip:.3}s ({:.1} MB/s) PeaZip-normal={external:.3}s ({:.1} MB/s); sizes Hx6Zip={} 7-Zip={} bytes",
+        "{name:12} 7z {mode:?} median of 3: Hx6Zip={hx6zip:.3}s ({:.1} MB/s) 7-Zip={external:.3}s ({:.1} MB/s); sizes Hx6Zip={} 7-Zip={} bytes; switches={switches:?}",
         input / hx6zip,
         input / external,
         sizes.0,
@@ -720,7 +732,15 @@ fn compare_sevenzip_workload(
 fn benchmark_sevenzip_against_7zip() {
     let seven_zip = std::env::var_os("HX6ZIP_BENCH_7Z").unwrap_or_else(|| OsString::from("7z"));
     let root = TempDir::new().unwrap();
-    compare_sevenzip_workload(root.path(), &seven_zip, "small-files", 500, 1024, false);
+    compare_sevenzip_workload(
+        root.path(),
+        &seven_zip,
+        "small-files",
+        500,
+        1024,
+        false,
+        (&PEAZIP_7Z_NORMAL, SevenZipMode::HighCompression),
+    );
     compare_sevenzip_workload(
         root.path(),
         &seven_zip,
@@ -728,6 +748,7 @@ fn benchmark_sevenzip_against_7zip() {
         32,
         2 * 1024 * 1024,
         false,
+        (&PEAZIP_7Z_NORMAL, SevenZipMode::HighCompression),
     );
     compare_sevenzip_workload(
         root.path(),
@@ -736,6 +757,7 @@ fn benchmark_sevenzip_against_7zip() {
         1,
         256 * 1024 * 1024,
         false,
+        (&PEAZIP_7Z_NORMAL, SevenZipMode::HighCompression),
     );
 }
 
@@ -751,7 +773,33 @@ fn benchmark_sevenzip_repeated_against_7zip() {
         12,
         2 * 1024 * 1024,
         true,
+        (&PEAZIP_7Z_NORMAL, SevenZipMode::HighCompression),
     );
+}
+
+#[test]
+#[ignore = "requires 7-Zip and compares PeaZip's default Fast configuration in release mode"]
+fn benchmark_sevenzip_fast_against_7zip() {
+    let seven_zip = std::env::var_os("HX6ZIP_BENCH_7Z").unwrap_or_else(|| OsString::from("7z"));
+    for mode in [SevenZipMode::Fast, SevenZipMode::HighCompression] {
+        let root = TempDir::new().unwrap();
+        for (name, count, size, repeated) in [
+            ("small-files", 500, 1024, false),
+            ("medium-files", 32, 2 * 1024 * 1024, false),
+            ("large-file", 1, 256 * 1024 * 1024, false),
+            ("repeated-files", 12, 2 * 1024 * 1024, true),
+        ] {
+            compare_sevenzip_workload(
+                root.path(),
+                &seven_zip,
+                name,
+                count,
+                size,
+                repeated,
+                (&PEAZIP_7Z_FAST, mode),
+            );
+        }
+    }
 }
 
 #[test]

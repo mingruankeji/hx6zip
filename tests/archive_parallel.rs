@@ -13,7 +13,7 @@ use std::{
 
 use hx6zip::archive::{
     ArchiveFormat, CancellationToken, Cancelled, CreateOptions, ExtractOptions, IntegrityMode,
-    JobControl, create_archive, extract_archive, inspect_archive,
+    JobControl, SevenZipMode, create_archive, extract_archive, inspect_archive,
 };
 use sevenz_rust2::{ArchiveReader, EncoderMethod, Password};
 use tempfile::TempDir;
@@ -22,6 +22,129 @@ mod support;
 
 const PARALLEL_FILE_SIZE: usize = 1024 * 1024;
 const LARGE_SEVENZIP_SIZE: u64 = 32 * 1024 * 1024;
+
+#[test]
+fn sevenzip_modes_are_explicit_and_round_trip_with_passwords_and_verification() {
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("modes");
+    fs::create_dir_all(source.join("empty")).unwrap();
+    fs::write(source.join("empty.txt"), []).unwrap();
+    let mut state = 1234567u32;
+    let mut files = Vec::new();
+    for index in 0..8 {
+        let data = (0..2 * 1024 * 1024 + index)
+            .map(|offset| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                if offset % 8 < 2 {
+                    state as u8
+                } else {
+                    (offset % 251) as u8
+                }
+            })
+            .collect::<Vec<_>>();
+        let name = format!("{index}.bin");
+        fs::write(source.join(&name), &data).unwrap();
+        files.push((name, data));
+    }
+    assert_eq!(JobControl::default().sevenzip_mode(), SevenZipMode::Fast);
+    for mode in [SevenZipMode::Fast, SevenZipMode::HighCompression] {
+        for password in [None, Some("mode-password")] {
+            let name = format!("{mode:?}-{}.7z", password.is_some());
+            let archive = temp.path().join(&name);
+            let options = CreateOptions {
+                sources: vec![source.clone()],
+                destination: archive.clone(),
+                format: ArchiveFormat::SevenZip,
+                password: password.map(str::to_owned),
+                overwrite: false,
+            };
+            create_archive(
+                &options,
+                &JobControl::default()
+                    .with_sevenzip_mode(mode)
+                    .with_integrity(IntegrityMode::Safe),
+            )
+            .unwrap();
+            let mut reader =
+                ArchiveReader::open(&archive, password.map(Password::from).unwrap_or_default())
+                    .unwrap();
+            for (filename, expected) in &files {
+                assert_eq!(
+                    &reader.read_file(&format!("modes/{filename}")).unwrap(),
+                    expected
+                );
+            }
+            assert!(
+                reader
+                    .archive()
+                    .files
+                    .iter()
+                    .any(|entry| entry.name == "modes/empty" && entry.is_directory)
+            );
+            assert!(reader.read_file("modes/empty.txt").unwrap().is_empty());
+            if mode == SevenZipMode::Fast && password.is_none() {
+                let default_archive = temp.path().join("default.7z");
+                create_archive(
+                    &CreateOptions {
+                        destination: default_archive.clone(),
+                        ..options
+                    },
+                    &JobControl::default(),
+                )
+                .unwrap();
+                let default_reader =
+                    ArchiveReader::open(&default_archive, Password::default()).unwrap();
+                assert_eq!(
+                    default_reader.archive().pack_sizes(),
+                    reader.archive().pack_sizes()
+                );
+                let packed_data = |path: &Path, archive: &sevenz_rust2::Archive| {
+                    let bytes = fs::read(path).unwrap();
+                    let start = 32 + archive.pack_pos() as usize;
+                    let size = archive.pack_sizes().iter().sum::<u64>() as usize;
+                    bytes[start..start + size].to_vec()
+                };
+                // Access timestamps may change between runs; compare the actual compressed streams.
+                assert!(
+                    packed_data(&default_archive, default_reader.archive())
+                        == packed_data(&archive, reader.archive()),
+                    "default mode changed the compressed data",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn sevenzip_fast_cancellation_does_not_publish_an_archive() {
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("input.bin");
+    fs::write(&source, vec![42; 16 * 1024 * 1024]).unwrap();
+    let archive = temp.path().join("cancelled.7z");
+    let token = CancellationToken::default();
+    let triggered = token.clone();
+    let control = JobControl::new(token, move |progress| {
+        if progress.operation == "正在压缩" && progress.completed_bytes > 0 {
+            triggered.cancel();
+        }
+    })
+    .with_sevenzip_mode(SevenZipMode::Fast);
+    let error = create_archive(
+        &CreateOptions {
+            sources: vec![source],
+            destination: archive.clone(),
+            format: ArchiveFormat::SevenZip,
+            password: None,
+            overwrite: false,
+        },
+        &control,
+    )
+    .unwrap_err();
+    assert!(error.downcast_ref::<Cancelled>().is_some(), "{error:#}");
+    assert!(!archive.exists());
+}
 
 #[test]
 fn sequential_archive_write_queue_preserves_files_and_rolls_back_on_cancellation() {
@@ -689,18 +812,20 @@ fn large_sevenzip_round_trips_with_and_without_password() {
         .set_len(LARGE_SEVENZIP_SIZE)
         .unwrap();
     fs::write(&after, b"after").unwrap();
-    for password in [None, Some("parallel-password")] {
-        let suffix = if password.is_some() {
-            "encrypted"
-        } else {
-            "plain"
-        };
+    for (mode, password) in [
+        (SevenZipMode::Fast, None),
+        (SevenZipMode::Fast, Some("parallel-password")),
+        (SevenZipMode::HighCompression, None),
+        (SevenZipMode::HighCompression, Some("parallel-password")),
+    ] {
+        let suffix = format!("{mode:?}-{}", password.is_some());
         let archive = temp.path().join(format!("{suffix}.7z"));
         let latest = Arc::new(Mutex::new(None));
         let captured = latest.clone();
         let control = JobControl::new(CancellationToken::default(), move |progress| {
             *captured.lock().unwrap() = Some(progress);
-        });
+        })
+        .with_sevenzip_mode(mode);
         create_archive(
             &CreateOptions {
                 sources: vec![before.clone(), large.clone(), after.clone()],

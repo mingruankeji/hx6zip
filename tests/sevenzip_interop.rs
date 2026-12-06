@@ -6,8 +6,8 @@ use std::{
 };
 
 use hx6zip::archive::{
-    ArchiveEdit, ArchiveFormat, CreateOptions, ExtractOptions, JobControl, create_archive,
-    edit_archive, extract_archive, inspect_archive,
+    ArchiveEdit, ArchiveFormat, CreateOptions, ExtractOptions, JobControl, SevenZipMode,
+    create_archive, edit_archive, extract_archive, inspect_archive,
 };
 use sevenz_rust2::{ArchiveReader, EncoderMethod, Password};
 use tempfile::TempDir;
@@ -15,6 +15,44 @@ use tempfile::TempDir;
 mod support;
 
 const PASSWORD: &str = "Hx6Zip-interop-test";
+
+#[test]
+#[ignore = "requires a 7-Zip-compatible 7z command on PATH"]
+fn fast_sevenzip_is_readable_by_7zip() {
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("input.bin");
+    let contents = (0..36 * 1024 * 1024)
+        .map(|index| (index % 251) as u8)
+        .collect::<Vec<_>>();
+    fs::write(&source, &contents).unwrap();
+    for password in [None, Some(PASSWORD)] {
+        let name = format!("experimental-{}.7z", password.is_some());
+        create_archive(
+            &CreateOptions {
+                sources: vec![source.clone()],
+                destination: temp.path().join(&name),
+                format: ArchiveFormat::SevenZip,
+                password: password.map(str::to_owned),
+                overwrite: false,
+            },
+            &JobControl::default().with_sevenzip_mode(SevenZipMode::Fast),
+        )
+        .unwrap();
+        run_7z(temp.path(), &["t", "-pHx6Zip-interop-test", &name]);
+        let output = format!("output-{}", password.is_some());
+        run_7z(
+            temp.path(),
+            &[
+                "x",
+                "-y",
+                "-pHx6Zip-interop-test",
+                &format!("-o{output}"),
+                &name,
+            ],
+        );
+        assert!(fs::read(temp.path().join(output).join("input.bin")).unwrap() == contents);
+    }
+}
 
 #[test]
 #[ignore = "requires a 7-Zip-compatible 7z command on PATH"]

@@ -21,6 +21,7 @@ gui = [
     "dep:gpui-kit",
     "dep:reqwest",
     "dep:rfd",
+    "dep:sys-locale",
     "dep:url",
 ]
 ui-tests = ["gui", "gpui-kit/test-support"]
@@ -42,6 +43,7 @@ lzma-rust2 = "0.23"
 hx6zip-shell-protocol = { path = "shell-protocol" }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "multipart", "rustls-tls", "system-proxy"], optional = true }
 rfd = { version = "0.16", optional = true }
+sys-locale = { version = "0.3.2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1" }
 sevenz-rust2 = "0.24.2"

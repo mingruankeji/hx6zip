@@ -22,7 +22,7 @@ use zip::{AesMode, CompressionMethod, ZipArchive, ZipWriter, write::FullFileOpti
 
 use super::{
     ArchiveFormat, Cancelled, Compression, CreateOptions, IO_BUFFER_SIZE, IntegrityMode,
-    JobControl,
+    JobControl, SevenZipMode,
     common::{
         Tracker, TrackingReader, checked_metadata, collision_key, copy_stream,
         followed_source_metadata, is_link_or_reparse, is_locked_file_error, persist_temp,
@@ -1556,6 +1556,9 @@ impl ChunkedZipEntry {
 const SEVENZIP_PRESET: u32 = 5;
 const SEVENZIP_SIMILAR_PRESET: u32 = 3;
 const SEVENZIP_DICTIONARY: u32 = 16 * 1024 * 1024;
+const SEVENZIP_FAST_PRESET: u32 = 1;
+const SEVENZIP_FAST_NICE_LEN: u32 = 32;
+const SEVENZIP_FAST_MAX_CHUNK: u64 = 32 * 1024 * 1024;
 /// Solid blocks are sized to keep every thread busy, within these bounds. Files from the
 /// block size up are streamed by the multi-threaded LZMA2 encoder.
 const SEVENZIP_MIN_BLOCK: u64 = 8 * 1024 * 1024;
@@ -1787,6 +1790,30 @@ fn sevenzip_lzma(data: u64) -> Lzma2Options {
     options
 }
 
+fn sevenzip_mode_lzma(data: u64, threads: usize, chunk: u64, mode: SevenZipMode) -> Lzma2Options {
+    if threads < 2 && mode == SevenZipMode::HighCompression {
+        return sevenzip_lzma(data);
+    }
+    let preset = match mode {
+        SevenZipMode::HighCompression => SEVENZIP_PRESET,
+        SevenZipMode::Fast => SEVENZIP_FAST_PRESET,
+    };
+    let mut options = if threads > 1 {
+        Lzma2Options::from_level_mt(preset, threads as u32, chunk)
+    } else {
+        Lzma2Options::from_level(preset)
+    };
+    options.set_dictionary_size(if threads > 1 {
+        SEVENZIP_DICTIONARY
+    } else {
+        sevenzip_dictionary(data)
+    });
+    if mode == SevenZipMode::Fast {
+        options.set_nice_len(SEVENZIP_FAST_NICE_LEN);
+    }
+    options
+}
+
 fn sevenzip_similar_lzma(file_size: u64) -> Lzma2Options {
     let mut options = Lzma2Options::from_level(SEVENZIP_SIMILAR_PRESET);
     options.set_dictionary_size(sevenzip_dictionary(file_size));
@@ -1943,10 +1970,18 @@ fn available_memory() -> Option<u64> {
 
 /// All logical processors, limited so the encoders fit in 3/4 of the available memory.
 fn sevenzip_threads() -> Result<usize> {
+    sevenzip_mode_threads(SevenZipMode::HighCompression)
+}
+
+fn sevenzip_mode_threads(mode: SevenZipMode) -> Result<usize> {
     let processors = std::thread::available_parallelism()
         .context("无法获取可用处理器数量")?
         .get();
-    let mut encoder = lzma_rust2::LzmaOptions::with_preset(SEVENZIP_PRESET);
+    let preset = match mode {
+        SevenZipMode::HighCompression => SEVENZIP_PRESET,
+        SevenZipMode::Fast => SEVENZIP_FAST_PRESET,
+    };
+    let mut encoder = lzma_rust2::LzmaOptions::with_preset(preset);
     encoder.dict_size = SEVENZIP_DICTIONARY;
     let encoder = u64::from(encoder.get_memory_usage()) * 1024;
     // Input is streamed; each thread holds up to one compressed block in memory.
@@ -1971,6 +2006,14 @@ fn sevenzip_chunk_size(size: u64, threads: usize) -> u64 {
         .clamp(u64::from(SEVENZIP_DICTIONARY), SEVENZIP_MAX_BLOCK)
 }
 
+fn sevenzip_mode_chunk_size(size: u64, threads: usize, mode: SevenZipMode) -> u64 {
+    let chunk = sevenzip_chunk_size(size, threads);
+    match mode {
+        SevenZipMode::HighCompression => chunk,
+        SevenZipMode::Fast => chunk.min(SEVENZIP_FAST_MAX_CHUNK),
+    }
+}
+
 /// Files from this size can keep every thread busy on their own, so they are streamed.
 fn sevenzip_stream_size(threads: usize) -> u64 {
     threads as u64 * u64::from(SEVENZIP_DICTIONARY)
@@ -1990,6 +2033,30 @@ fn sevenzip_task_chunks(bytes: u64, chunk: u64, threads: usize) -> (usize, u64) 
         .div_ceil(MIB)
         .saturating_mul(MIB)
         .max(u64::from(SEVENZIP_DICTIONARY));
+    (count, size)
+}
+
+fn sevenzip_mode_task_chunks(
+    bytes: u64,
+    chunk: u64,
+    threads: usize,
+    mode: SevenZipMode,
+) -> (usize, u64) {
+    let (count, size) = sevenzip_task_chunks(bytes, chunk, threads);
+    if mode == SevenZipMode::HighCompression {
+        return (count, size);
+    }
+    const MIB: u64 = 1024 * 1024;
+    let count = bytes
+        .div_ceil(SEVENZIP_FAST_MAX_CHUNK)
+        .max(count as u64)
+        .min(threads.max(1) as u64)
+        .max(1) as usize;
+    let size = bytes
+        .div_ceil(count as u64)
+        .div_ceil(MIB)
+        .saturating_mul(MIB)
+        .clamp(u64::from(SEVENZIP_DICTIONARY), SEVENZIP_FAST_MAX_CHUNK);
     (count, size)
 }
 
@@ -2021,7 +2088,13 @@ impl SevenZipShared<'_, '_, '_> {
         match task {
             SevenZipTask::Empty(_) => 0,
             SevenZipTask::Block(_) | SevenZipTask::Single(_) => {
-                sevenzip_task_chunks(self.task_bytes(task), self.chunk, self.threads).0
+                sevenzip_mode_task_chunks(
+                    self.task_bytes(task),
+                    self.chunk,
+                    self.threads,
+                    self.control.sevenzip_mode(),
+                )
+                .0
             }
             SevenZipTask::Similar(_) => 1,
             SevenZipTask::Large(_) => self.threads,
@@ -2029,13 +2102,13 @@ impl SevenZipShared<'_, '_, '_> {
     }
 
     fn task_lzma(&self, bytes: u64) -> Lzma2Options {
-        let (threads, chunk) = sevenzip_task_chunks(bytes, self.chunk, self.threads);
-        if threads < 2 {
-            return sevenzip_lzma(bytes);
-        }
-        let mut lzma = Lzma2Options::from_level_mt(SEVENZIP_PRESET, threads as u32, chunk);
-        lzma.set_dictionary_size(SEVENZIP_DICTIONARY);
-        lzma
+        let (threads, chunk) = sevenzip_mode_task_chunks(
+            bytes,
+            self.chunk,
+            self.threads,
+            self.control.sevenzip_mode(),
+        );
+        sevenzip_mode_lzma(bytes, threads, chunk, self.control.sevenzip_mode())
     }
 }
 
@@ -2051,7 +2124,11 @@ fn write_sevenzip(
     let mut writer = ArchiveWriter::new(ArchiveSizeWriter::new(output, &tracker))
         .context("无法创建 7z 压缩包")?;
     let password = options.password.as_deref().filter(|p| !p.is_empty());
-    let threads = sevenzip_threads()?;
+    let mode = control.sevenzip_mode();
+    let threads = match mode {
+        SevenZipMode::HighCompression => sevenzip_threads()?,
+        SevenZipMode::Fast => sevenzip_mode_threads(mode)?,
+    };
     let block_size = sevenzip_block_size(sources, threads);
     let hints = sevenzip_hints(sources, control)?;
     let tasks = sevenzip_tasks(sources, &hints, block_size, sevenzip_stream_size(threads));
@@ -2078,7 +2155,7 @@ fn write_sevenzip(
         .filter(|task| !matches!(task, SevenZipTask::Similar(_)))
         .map(|task| shared.task_bytes(task))
         .sum();
-    shared.chunk = sevenzip_chunk_size(worker_bytes, threads);
+    shared.chunk = sevenzip_mode_chunk_size(worker_bytes, threads, mode);
     let workers = threads.min(blocks);
     if workers > 1 {
         write_sevenzip_parallel(&mut writer, &tasks, &shared, threads, workers, block_size)?;
@@ -2229,17 +2306,13 @@ fn write_large_sevenzip<W: Write + Seek>(
 ) -> Result<()> {
     let source = &shared.sources[index];
     start_source(source, shared.tracker)?;
-    let lzma = if threads > 1 {
-        let mut lzma = Lzma2Options::from_level_mt(
-            SEVENZIP_PRESET,
-            threads as u32,
-            sevenzip_chunk_size(source.size, threads),
-        );
-        lzma.set_dictionary_size(SEVENZIP_DICTIONARY);
-        lzma
-    } else {
-        sevenzip_lzma(source.size)
-    };
+    let mode = shared.control.sevenzip_mode();
+    let lzma = sevenzip_mode_lzma(
+        source.size,
+        threads,
+        sevenzip_mode_chunk_size(source.size, threads, mode),
+        mode,
+    );
     // New methods for every file also give each encrypted file its own salt and IV.
     writer.set_content_methods(sevenzip_methods(
         shared.password,
@@ -3224,5 +3297,72 @@ mod tests {
         assert_eq!(sevenzip_task_chunks(1, 22 * MIB, 12), (1, dictionary));
         assert_eq!(sevenzip_task_chunks(u64::MAX / 2, dictionary, 12).0, 12);
         assert!(sevenzip_threads().unwrap() >= 1);
+    }
+
+    #[test]
+    fn sevenzip_high_compression_mode_retains_original_encoder_options() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("input.bin");
+        let data = (0..256 * 1024)
+            .map(|index| (index % 251) as u8)
+            .collect::<Vec<_>>();
+        fs::write(&path, &data).unwrap();
+        let encode = |options| {
+            let mut writer = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+            writer.set_content_methods(sevenzip_methods(None, options, None));
+            writer
+                .push_archive_entry(
+                    SevenZipEntry::from_path(&path, "input.bin".to_owned()),
+                    Some(Cursor::new(&data)),
+                )
+                .unwrap();
+            writer.finish().unwrap().into_inner()
+        };
+        for threads in [1, 2] {
+            let mut original = if threads == 1 {
+                Lzma2Options::from_level(5)
+            } else {
+                Lzma2Options::from_level_mt(5, threads as u32, 16 * 1024 * 1024)
+            };
+            original.set_dictionary_size(if threads == 1 {
+                sevenzip_dictionary(data.len() as u64)
+            } else {
+                16 * 1024 * 1024
+            });
+            assert_eq!(
+                encode(original),
+                encode(sevenzip_mode_lzma(
+                    data.len() as u64,
+                    threads,
+                    16 * 1024 * 1024,
+                    SevenZipMode::HighCompression
+                )),
+            );
+        }
+        assert_eq!(
+            sevenzip_mode_chunk_size(u64::MAX, 1, SevenZipMode::HighCompression),
+            64 * 1024 * 1024,
+        );
+        assert_eq!(
+            sevenzip_mode_chunk_size(u64::MAX, 1, SevenZipMode::Fast),
+            32 * 1024 * 1024,
+        );
+        assert_eq!(
+            sevenzip_mode_task_chunks(
+                40 * 1024 * 1024,
+                32 * 1024 * 1024,
+                12,
+                SevenZipMode::HighCompression
+            ),
+            (1, 40 * 1024 * 1024),
+        );
+        assert_eq!(
+            sevenzip_mode_task_chunks(40 * 1024 * 1024, 32 * 1024 * 1024, 12, SevenZipMode::Fast),
+            (2, 20 * 1024 * 1024),
+        );
+        assert_eq!(
+            sevenzip_mode_task_chunks(256 * 1024 * 1024, 32 * 1024 * 1024, 2, SevenZipMode::Fast),
+            (2, 32 * 1024 * 1024),
+        );
     }
 }

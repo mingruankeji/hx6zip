@@ -1,4 +1,4 @@
-use super::{ApiTester, RequestStore, SavedRequest, TreeItem};
+use super::{ApiTester, Language, RequestStore, SavedRequest, TreeItem};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Bounds, Entity, Point, TestAppContext, Window, WindowBounds,
     WindowOptions, init, open_window, px, size,
@@ -50,6 +50,7 @@ impl Fixture {
                             requests,
                             folders,
                             None,
+                            Language::Chinese,
                             window,
                             cx,
                         )
