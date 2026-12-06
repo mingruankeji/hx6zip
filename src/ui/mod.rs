@@ -66,6 +66,7 @@ enum ShellSetup {
 
 enum JobOutput {
     Updated(ArchiveInfo, ArchiveTree),
+    CommandArchiveUpdated(ArchiveInfo, ArchiveTree),
     Exported {
         entries: Option<hx6zip::archive::ExportedEntries>,
         open: bool,
@@ -465,6 +466,85 @@ impl AppView {
         );
     }
 
+    pub fn start_archive_add_command(
+        &mut self,
+        archive: PathBuf,
+        sources: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        self.shell_progress = true;
+        self.shell_extract = false;
+        self.page = Page::Create;
+        self.destination = Some(archive.clone());
+        self.sources = sources.clone();
+        self.format = match ArchiveFormat::from_path(&archive) {
+            Ok(format) => format,
+            Err(error) => {
+                self.set_status(format!("{error:#}"), true, cx);
+                return;
+            }
+        };
+        let language = self.language;
+        self.start_job(
+            "正在准备添加到压缩包…",
+            JobKind::Update,
+            cx,
+            move |control| {
+                if archive.exists() {
+                    let info = inspect_archive(&archive, None, &control)?;
+                    let conflicts =
+                        hx6zip::archive::import_conflicts(&info, &sources, "", &control)?;
+                    let overwrite = !conflicts.is_empty();
+                    if overwrite {
+                        let preview = conflicts.iter().take(8).cloned().collect::<Vec<_>>().join("\n");
+                        let description = if language == Language::English {
+                            format!(
+                                "{} conflicting items exist:\n{preview}\n\nReplace all? Folders with the same name are merged. Type conflicts replace the entire item.",
+                                conflicts.len()
+                            )
+                        } else {
+                            format!("存在 {} 个同名项目：\n{preview}\n\n是否全部替换？同名文件夹合并，文件/文件夹类型冲突时替换整个项目。", conflicts.len())
+                        };
+                        let result = rfd::MessageDialog::new()
+                            .set_title(text(language, "替换压缩包中的同名项目"))
+                            .set_description(description)
+                            .set_level(rfd::MessageLevel::Warning)
+                            .set_buttons(rfd::MessageButtons::YesNo)
+                            .show();
+                        if result != rfd::MessageDialogResult::Yes {
+                            return Err(Cancelled.into());
+                        }
+                    }
+                    let updated = hx6zip::archive::edit_archive(
+                        &info,
+                        &hx6zip::archive::ArchiveEdit::Add {
+                            sources,
+                            directory: String::new(),
+                            overwrite,
+                        },
+                        None,
+                        &control,
+                    )?;
+                    let tree = ArchiveTree::new(&updated, &control)?;
+                    Ok(JobOutput::CommandArchiveUpdated(updated, tree))
+                } else {
+                    let format = ArchiveFormat::from_path(&archive)?;
+                    create_archive(
+                        &CreateOptions {
+                            sources,
+                            destination: archive.clone(),
+                            format,
+                            password: None,
+                            overwrite: false,
+                        },
+                        &control,
+                    )?;
+                    Ok(JobOutput::AutoCreated(archive))
+                }
+            },
+        );
+    }
+
     pub fn start_create_each(&mut self, sources: Vec<PathBuf>, cx: &mut Context<Self>) {
         self.shell_progress = true;
         self.page = Page::Create;
@@ -568,6 +648,111 @@ impl AppView {
                     destination,
                     open_after: false,
                 })
+            },
+        );
+    }
+
+    pub fn start_extract_command(
+        &mut self,
+        archive: PathBuf,
+        destination: PathBuf,
+        entries: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.shell_progress = true;
+        self.shell_extract = true;
+        self.last_open_path = Some(archive.clone());
+        self.destination = Some(destination.clone());
+        let dialog = self.overwrite_dialog.clone();
+        self.start_job(
+            "正在准备解压…",
+            JobKind::Extract,
+            cx,
+            move |control| {
+                let info = inspect_archive(&archive, None, &control)?;
+                let selected = if entries.is_empty() {
+                    None
+                } else {
+                    let mut selected = BTreeSet::new();
+                    for entry in &entries {
+                        selected.extend(hx6zip::archive::archive_selection(
+                            &info,
+                            std::slice::from_ref(entry),
+                        )?);
+                    }
+                    Some(selected)
+                };
+                overwrite::extract_with_confirmation(
+                    &info,
+                    ExtractOptions {
+                        destination: destination.clone(),
+                        password: None,
+                        selected,
+                        overwrite: false,
+                    },
+                    &control,
+                    &dialog,
+                )?;
+                Ok(JobOutput::Extracted {
+                    destination,
+                    open_after: false,
+                })
+            },
+        );
+    }
+
+    pub fn start_archive_delete_command(
+        &mut self,
+        archive: PathBuf,
+        entries: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.shell_progress = true;
+        self.shell_extract = false;
+        let language = self.language;
+        self.start_job(
+            "正在准备删除压缩包条目…",
+            JobKind::Update,
+            cx,
+            move |control| {
+                let info = inspect_archive(&archive, None, &control)?;
+                hx6zip::archive::editable_format(&info)?;
+                let mut selected = BTreeSet::new();
+                for entry in &entries {
+                    selected.extend(hx6zip::archive::archive_selection(
+                        &info,
+                        std::slice::from_ref(entry),
+                    )?);
+                }
+                let description = if language == Language::English {
+                    format!(
+                        "Permanently delete {} selected archive entries and their contents? This action does not use the Recycle Bin.",
+                        selected.len()
+                    )
+                } else {
+                    format!(
+                        "永久删除压缩包中的 {} 个条目及其内容？此操作不经过回收站。",
+                        selected.len()
+                    )
+                };
+                if rfd::MessageDialog::new()
+                    .set_title(text(language, "删除压缩包中的项目"))
+                    .set_description(description)
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show()
+                    != rfd::MessageDialogResult::Yes
+                {
+                    return Err(Cancelled.into());
+                }
+                let updated = hx6zip::archive::edit_archive(
+                    &info,
+                    &hx6zip::archive::ArchiveEdit::Delete { paths: entries },
+                    None,
+                    &control,
+                )?;
+                let tree = ArchiveTree::new(&updated, &control)?;
+                Ok(JobOutput::CommandArchiveUpdated(updated, tree))
             },
         );
     }
@@ -1020,6 +1205,7 @@ impl AppView {
                     &result,
                     Ok(JobOutput::Created(_)
                         | JobOutput::Updated(..)
+                        | JobOutput::CommandArchiveUpdated(..)
                         | JobOutput::Exported { .. }
                         | JobOutput::Dragged { dropped: true, .. }
                         | JobOutput::FileProcessed(_)
@@ -1050,6 +1236,10 @@ impl AppView {
                 }
                 match result {
                     Ok(JobOutput::Updated(info, tree)) => self.refresh_open_archive(info, tree, cx),
+                    Ok(JobOutput::CommandArchiveUpdated(info, tree)) => {
+                        self.show_archive_with_tree(info, tree, false, cx);
+                        self.set_status("压缩包修改完成。", false, cx);
+                    }
                     Ok(JobOutput::Dragged {
                         entries,
                         dropped,

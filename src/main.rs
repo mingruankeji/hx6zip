@@ -48,6 +48,9 @@ fn main() {
         Some(
             hx6zip::cli::StartupAction::Create { .. }
                 | hx6zip::cli::StartupAction::CreateEach { .. }
+                | hx6zip::cli::StartupAction::AddToArchive { .. }
+                | hx6zip::cli::StartupAction::ExtractTo { .. }
+                | hx6zip::cli::StartupAction::DeleteFromArchive { .. }
                 | hx6zip::cli::StartupAction::Extract { .. }
                 | hx6zip::cli::StartupAction::ConfigureCreate { .. }
                 | hx6zip::cli::StartupAction::ConfigureExtract { .. }
@@ -68,6 +71,24 @@ fn main() {
             format!(
                 "Hx6Zip - {}",
                 ui::localization::text(language, "压缩每个到单独的压缩包中")
+            )
+        }
+        Some(hx6zip::cli::StartupAction::AddToArchive { archive, .. }) => {
+            format!(
+                "Hx6Zip - {}",
+                archive.file_name().unwrap_or_default().to_string_lossy()
+            )
+        }
+        Some(hx6zip::cli::StartupAction::ExtractTo { archive, .. }) => {
+            format!(
+                "Hx6Zip - {}",
+                archive.file_name().unwrap_or_default().to_string_lossy()
+            )
+        }
+        Some(hx6zip::cli::StartupAction::DeleteFromArchive { archive, .. }) => {
+            format!(
+                "Hx6Zip - {}",
+                archive.file_name().unwrap_or_default().to_string_lossy()
             )
         }
         Some(hx6zip::cli::StartupAction::Split { .. }) => {
@@ -146,6 +167,19 @@ fn main() {
                     hx6zip::cli::StartupAction::CreateEach { sources } => {
                         view.start_create_each(sources, cx);
                     }
+                    hx6zip::cli::StartupAction::AddToArchive { archive, sources } => {
+                        view.start_archive_add_command(archive, sources, cx);
+                    }
+                    hx6zip::cli::StartupAction::ExtractTo {
+                        archive,
+                        destination,
+                        entries,
+                    } => {
+                        view.start_extract_command(archive, destination, entries, cx);
+                    }
+                    hx6zip::cli::StartupAction::DeleteFromArchive { archive, entries } => {
+                        view.start_archive_delete_command(archive, entries, cx);
+                    }
                     hx6zip::cli::StartupAction::ConfigureCreate { sources } => {
                         view.configure_create_from_sources(sources, cx);
                     }
@@ -221,7 +255,7 @@ fn initial_action() -> anyhow::Result<Option<hx6zip::cli::StartupAction>> {
     {
         anyhow::ensure!(args.len() > 1, "请指定要压缩的文件或文件夹");
     }
-    Ok(hx6zip::cli::startup_action(args.into_iter()))
+    hx6zip::cli::parse_startup_action(args.into_iter())
 }
 
 #[cfg(all(windows, not(debug_assertions)))]

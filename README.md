@@ -123,6 +123,24 @@ With caches excluded, compress 30.6 GB of files into a 67 MB ZIP archive in unde
 
 快速模式保持原生 Rust，使用较低的匹配搜索深度和最多 32 MiB 的并行分块，相似文件继续采用原有固实压缩策略。两种模式生成的文件均为标准 `.7z`，支持密码和安全校验。压缩速度和文件大小取决于数据；“高速 / 安全”是独立的完整性设置。快速模式是新建 7z 的默认值，选择“7z高压缩”可随时切换；不影响 ZIP、解压和默认归档更新。
 
+### 命令行
+
+Hx6Zip 支持一组常用的 7-Zip 命令字母，但按项目现有模式在 GUI 操作窗口中执行，而不是无界面的控制台程序。Windows 示例：
+
+```powershell
+.\target\release\hx6zip.exe a .\project.7z .\project
+.\target\release\hx6zip.exe x .\project.7z -o.\output
+.\target\release\hx6zip.exe l .\project.7z
+.\target\release\hx6zip.exe d .\project.7z docs\old.txt
+```
+
+- `a`：创建新的 ZIP、7z 或 TAR；若目标是现有 ZIP/7z，则添加文件，替换同名条目前会要求确认。项目会递归处理所选文件夹。
+- `x`：保留压缩包内路径解压；`-o目录` 指定目标文件夹，后续可选参数指定要解压的精确条目路径。未指定 `-o` 时解压到压缩包所在文件夹。
+- `l`：在 Hx6Zip 中打开并浏览压缩包。
+- `d`：删除 ZIP/7z 中指定的精确条目，执行前会要求确认。
+
+密码按 GUI 的密码提示输入；不支持 `-p` 等命令行密码参数。暂不支持扁平解压 `e`、独立完整性测试 `t`、按时间戳更新 `u`、benchmark、哈希、重命名、格式信息、归档分卷，以及 7-Zip 专属压缩参数。命令选项不兼容时会显示错误，不会静默忽略。
+
 ## 安全与限制
 
 - 仅创建 ZIP、7z、TAR；仅修改 ZIP、7z。暂不创建分卷压缩包或自解压文件。
@@ -223,6 +241,24 @@ Multipliers are calculated against Hx6Zip Standard mode. “Exclude caches” fi
 ### Safety notes
 
 When creating an archive, **7z** uses the native Rust fast settings by default. Select **7z high compression** in the main window or Explorer **Add to archive** dialog to use the previous higher-compression settings. Both options produce standard `.7z` files and support passwords and safe verification. The fast mode is also used for direct Explorer 7z compression. Compression speed and archive size depend on the input data.
+
+### Command line
+
+Hx6Zip supports a small set of common 7-Zip command letters, executed through the existing GUI operation window rather than as a headless console tool. Windows examples:
+
+```powershell
+.\target\release\hx6zip.exe a .\project.7z .\project
+.\target\release\hx6zip.exe x .\project.7z -o.\output
+.\target\release\hx6zip.exe l .\project.7z
+.\target\release\hx6zip.exe d .\project.7z docs\old.txt
+```
+
+- `a`: Create a ZIP, 7z, or TAR archive; when the target is an existing ZIP/7z archive, add files and ask before replacing same-named entries. Selected folders are processed recursively.
+- `x`: Extract while preserving paths. Use `-o<folder>` to set the destination and optional exact archive paths to extract selected entries. Without `-o`, extraction goes beside the archive.
+- `l`: Open and browse an archive in Hx6Zip.
+- `d`: Delete exact entries from ZIP/7z archives, with confirmation.
+
+Enter passwords in the GUI prompt; command-line password switches such as `-p` are not supported. Flat extraction (`e`), standalone integrity testing (`t`), timestamp-based updating (`u`), benchmarking, hashing, renaming, format information, archive volumes, and 7-Zip-specific compression switches are not implemented. Unsupported command options report an error rather than being silently ignored.
 
 Hx6Zip creates ZIP, 7z, and TAR archives, and edits ZIP and 7z archives. It does not currently create split archives or self-extracting archives.
 
