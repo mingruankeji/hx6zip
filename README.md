@@ -15,6 +15,10 @@ These are approximately 15x-accelerated screen recordings, not real-time perform
 
 **从压缩包拖出文件 / Drag files out of an archive**
 
+从原始文件共 30.6 GB 的压缩包中拖出 23.6 GB，耗时 1 分 13 秒。Hx6Zip 在此演示中直接写入目标位置，无需经临时目录中转。
+
+Drag 23.6 GB from an archive containing 30.6 GB of original files in 1 minute 13 seconds. In this demo, Hx6Zip writes directly to the destination without staging files in a temporary directory.
+
 <p align="center"><img src="assets/demo/archive-drag-out.gif" width="720" alt="将压缩包中的文件拖到目标文件夹 / Drag files from an archive into a target folder"></p>
 
 ## 下载
@@ -45,13 +49,25 @@ These are approximately 15x-accelerated screen recordings, not real-time perform
 
 **ZIP 压缩 / Create a ZIP archive**
 
+将 30.6 GB 文件压缩为 ZIP，耗时 1 分 49 秒。
+
+Compress 30.6 GB of files into a ZIP archive in 1 minute 49 seconds.
+
 <p align="center"><img src="assets/demo/zip-compress.gif" width="720" alt="使用 Hx6Zip 创建 ZIP 压缩包 / Create a ZIP archive with Hx6Zip"></p>
 
 **ZIP 解压 / Extract a ZIP archive**
 
+解压包含 30.6 GB 原始文件的 ZIP 压缩包，耗时 2 分 5 秒。
+
+Extract a ZIP archive containing 30.6 GB of original files in 2 minutes 5 seconds.
+
 <p align="center"><img src="assets/demo/zip-extract.gif" width="720" alt="使用 Hx6Zip 解压 ZIP 文件 / Extract a ZIP archive with Hx6Zip"></p>
 
 **排除缓存后压缩 / Create an archive while skipping caches**
+
+启用排除缓存模式，将 30.6 GB 文件压缩为 ZIP，耗时不到 1 秒，压缩包大小为 67 MB。
+
+With caches excluded, compress 30.6 GB of files into a 67 MB ZIP archive in under 1 second.
 
 <p align="center"><img src="assets/demo/zip-skip-cache.gif" width="720" alt="启用忽略缓存模式创建 ZIP 压缩包 / Create a ZIP archive while skipping caches"></p>
 
