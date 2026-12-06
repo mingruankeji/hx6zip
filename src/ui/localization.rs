@@ -1284,6 +1284,13 @@ fn english_translation(chinese: &str) -> Option<&'static str> {
         "拖到 Windows 文件夹后松开鼠标即可解压；Esc 取消。" => {
             "Drag to a Windows folder and release to extract; press Esc to cancel."
         }
+        "拖到 Finder 文件夹后松开鼠标即可解压；Esc 取消。" => {
+            "Drag to a Finder folder and release to extract; press Esc to cancel."
+        }
+        "无法获取 macOS 拖放事件，请重试。" => "Unable to start the macOS drag; try again.",
+        "拖放解压已完成，压缩包未改变。" => {
+            "Drag-out extraction completed; the archive was not changed."
+        }
         "当前平台暂不支持向外部文件夹拖放，请使用解压所选。" => {
             "Dragging to external folders is not supported on this platform. Use Extract selected instead."
         }

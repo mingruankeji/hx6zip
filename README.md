@@ -166,6 +166,34 @@ wix extension add WixToolset.UI.wixext/6.0.2
 .\installer\build.ps1
 ```
 
+### macOS（开发中）
+
+macOS 支持尚未完成，也尚未在 Mac 上验证。当前可在安装了 Xcode 命令行工具和 Rust 1.93 或更高版本的 Mac 上尝试构建双架构应用：
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+bash installer/macos/build.sh
+open dist/macos/Hx6Zip.app
+```
+
+应用使用临时签名，未经过 Apple 公证，不适合直接发布。可尝试安装 Finder“快速操作”（当前尚未在 Mac 上验证）：
+
+```sh
+bash installer/macos/install-finder-actions.sh "/path/to/Hx6Zip.app"
+```
+
+安装后从 Finder 右键的“快速操作”或“服务”中选择 Hx6Zip 操作。移动应用后，先在 `~/Library/Services` 中移除之前安装的 Hx6Zip 操作，再重新安装；脚本不会覆盖已有的同名操作。
+
+从压缩包拖出使用 macOS 文件承诺：拖放完成后才向目标位置解压，支持多选、文件夹和密码提示。目标程序须支持文件承诺；目标已存在时不会覆盖。拖放进行时请保持 Hx6Zip 打开；安全模式可能在目标附近创建临时事务文件。该功能尚未在 Mac 上验证。
+
+建议在 Mac 上验证：单文件及多选拖出、文件夹与空文件夹、加密压缩包、取消拖放，以及目标同名时原文件保持不变。
+
+多选 ZIP 普通文件时最多并行处理 4 个文件承诺；文件夹和其他格式按顺序处理，固实压缩包可能需要重复解码。可在 Mac 上运行下列内部吞吐测试，对比相同输入的串行与并行任务（不含 Finder 拖放开销，也不是与 Keka 的对比）：
+
+```sh
+cargo test --release --bin hx6zip compare_zip_promise_concurrency -- --ignored --nocapture
+```
+
 ## English
 
 Hx6Zip is a Windows desktop archive manager designed for developers. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. See the [four workflow demos](#demos).
@@ -282,4 +310,32 @@ Building the Windows installer also requires WiX Toolset 6 and the project's UI 
 ```powershell
 wix extension add WixToolset.UI.wixext/6.0.2
 .\installer\build.ps1
+```
+
+### macOS (work in progress)
+
+macOS support is incomplete and has not yet been tested on a Mac. On a Mac with Xcode command line tools and Rust 1.93 or later, a universal app can be built with:
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+bash installer/macos/build.sh
+open dist/macos/Hx6Zip.app
+```
+
+The app is ad-hoc signed and not notarized for distribution. To try the Finder quick actions (not yet verified on a Mac):
+
+```sh
+bash installer/macos/install-finder-actions.sh "/path/to/Hx6Zip.app"
+```
+
+Choose an Hx6Zip action from Finder's **Quick Actions** or **Services** menu. If the app moves, remove the previously installed Hx6Zip workflows from `~/Library/Services` before reinstalling; the installer does not overwrite existing workflows.
+
+Drag-out uses macOS file promises: selected files and folders are extracted only after the drop, with password prompts when needed. The destination app must support file promises, and existing targets are not overwritten. Keep Hx6Zip open during the operation; safe mode may create temporary transaction files near the destination. This feature has not yet been tested on a Mac.
+
+On a Mac, check single and multiple files, folders and empty folders, encrypted archives, drag cancellation, and preservation of existing targets.
+
+Multiple ZIP files are fulfilled using up to four concurrent promises. Folders and other formats are processed sequentially; solid archives may require repeated decoding. On a Mac, compare serial and parallel internal throughput for the same input with the following command. It excludes Finder drag overhead and is not a comparison with Keka:
+
+```sh
+cargo test --release --bin hx6zip compare_zip_promise_concurrency -- --ignored --nocapture
 ```

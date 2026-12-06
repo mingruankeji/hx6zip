@@ -3394,6 +3394,7 @@ dependencies = [
  "brotli",
  "bzip2",
  "cab",
+ "cc",
  "chrono",
  "crc32fast",
  "directories",

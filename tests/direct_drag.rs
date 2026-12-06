@@ -8,7 +8,7 @@ use std::{
 use hx6zip::archive::{
     ArchiveFormat, ArchiveInfo, CancellationToken, CreateOptions, IntegrityMode, JobControl,
     create_archive, drag_conflicts, extract_drag_entries as extract_with_overwrite,
-    inspect_archive,
+    extract_drag_entry_to, inspect_archive,
 };
 
 fn extract_drag_entries(
@@ -19,6 +19,79 @@ fn extract_drag_entries(
     control: &JobControl,
 ) -> anyhow::Result<()> {
     extract_with_overwrite(info, paths, destination, password, false, control)
+}
+
+#[test]
+fn promised_drag_uses_the_exact_target_name_and_does_not_replace_files() {
+    for (format, mode) in [
+        (ArchiveFormat::Zip, IntegrityMode::Safe),
+        (ArchiveFormat::Zip, IntegrityMode::Normal),
+        (ArchiveFormat::SevenZip, IntegrityMode::Safe),
+        (ArchiveFormat::SevenZip, IntegrityMode::Normal),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let info = fixture(temp.path(), format, None);
+        let destination = temp.path().join("destination");
+        fs::create_dir(&destination).unwrap();
+        let control = JobControl::default().with_integrity(mode);
+        let renamed = destination.join("renamed");
+        extract_drag_entry_to(&info, "tree/nested", &renamed, None, &control).unwrap();
+        assert_eq!(fs::read(renamed.join("data.txt")).unwrap(), b"drag payload");
+        assert!(renamed.join("empty").is_dir());
+        assert!(
+            extract_drag_entry_to(&info, "tree/nested", &renamed, None, &control).is_err()
+        );
+        assert_eq!(fs::read(renamed.join("data.txt")).unwrap(), b"drag payload");
+        let file = destination.join("new.txt");
+        extract_drag_entry_to(&info, "tree/nested/data.txt", &file, None, &control).unwrap();
+        assert_eq!(fs::read(file).unwrap(), b"drag payload");
+        let existing = destination.join("existing.txt");
+        fs::write(&existing, b"keep").unwrap();
+        assert!(
+            extract_drag_entry_to(&info, "tree/nested/data.txt", &existing, None, &control)
+                .is_err()
+        );
+        assert_eq!(fs::read(existing).unwrap(), b"keep");
+    }
+}
+
+#[test]
+fn promised_directory_refuses_a_target_created_during_safe_extraction() {
+    let temp = tempfile::tempdir().unwrap();
+    let info = fixture(temp.path(), ArchiveFormat::Zip, None);
+    let target = temp.path().join("arrived");
+    let callback_target = target.clone();
+    let created = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let callback_created = created.clone();
+    let control = JobControl::new(CancellationToken::default(), move |progress| {
+        if progress.operation == "正在校验解压结果"
+            && !callback_created.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            fs::create_dir(&callback_target).unwrap();
+            fs::write(callback_target.join("keep.txt"), b"keep").unwrap();
+        }
+    })
+    .with_integrity(IntegrityMode::Safe);
+    assert!(extract_drag_entry_to(&info, "tree/nested", &target, None, &control).is_err());
+    assert_eq!(fs::read(target.join("keep.txt")).unwrap(), b"keep");
+    assert!(!target.join("data.txt").exists());
+}
+
+#[test]
+fn cancelling_promised_directory_commit_removes_the_reserved_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    let info = fixture(temp.path(), ArchiveFormat::Zip, None);
+    let target = temp.path().join("cancelled");
+    let cancellation = CancellationToken::default();
+    let callback_cancellation = cancellation.clone();
+    let control = JobControl::new(cancellation, move |progress| {
+        if progress.operation == "正在提交解压结果" {
+            callback_cancellation.cancel();
+        }
+    })
+    .with_integrity(IntegrityMode::Safe);
+    assert!(extract_drag_entry_to(&info, "tree/nested", &target, None, &control).is_err());
+    assert!(!target.exists());
 }
 
 fn fixture(root: &Path, format: ArchiveFormat, password: Option<&str>) -> ArchiveInfo {

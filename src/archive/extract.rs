@@ -307,7 +307,7 @@ pub(super) fn extract_archive_without_special(
 ) -> Result<()> {
     control.check_cancelled()?;
     let plan = plan_entries(info, options.selected.as_ref(), control)?;
-    extract_planned(info, options, &plan, control, |staged| {
+    extract_planned(info, options, &plan, control, None, |staged| {
         extract_archive_staged(info, staged, &plan, control)
     })
 }
@@ -466,9 +466,22 @@ fn extract_planned(
     options: &ExtractOptions,
     plan: &[PlannedEntry],
     control: &JobControl,
+    exclusive_target: Option<&Path>,
     extract: impl FnOnce(&ExtractOptions) -> Result<()>,
 ) -> Result<()> {
+    if let Some(target) = exclusive_target {
+        ensure_drag_target_absent(target)?;
+    }
+    let exclusive_directory = exclusive_target.filter(|_| {
+        plan.iter()
+            .any(|item| item.entry.is_directory || item.relative.components().count() > 1)
+    });
     if control.integrity() == IntegrityMode::Normal {
+        if let Some(target) = exclusive_directory {
+            control.check_cancelled()?;
+            fs::create_dir(target)
+                .with_context(|| format!("无法创建拖放目标文件夹：{}", target.display()))?;
+        }
         return extract(options);
     }
     let mut transaction = ExtractionTransaction::new(&options.destination)?;
@@ -503,7 +516,13 @@ fn extract_planned(
             }
             verified = verified.saturating_add(item.entry.size).min(total);
         }
+        if let Some(target) = exclusive_target {
+            ensure_drag_target_absent(target)?;
+        }
         check_destination(info, options, plan, &transaction.root)?;
+        if let Some(target) = exclusive_directory {
+            transaction.create_exclusive_directory(target)?;
+        }
         let mut published = 0u64;
         for item in plan {
             control.report(Progress {
@@ -662,20 +681,69 @@ pub fn extract_drag_entries(
             .any(|entry| selected.contains(&entry.index) && entry.is_encrypted == Some(true)),
         control.integrity() == IntegrityMode::Safe,
         |password| {
-            extract_drag_with_password(info, paths, destination, password, overwrite, control)
+            extract_drag_with_password(info, paths, destination, None, password, overwrite, control)
         },
     )
+}
+
+pub fn extract_drag_entry_to(
+    info: &ArchiveInfo,
+    path: &str,
+    target: &Path,
+    password: Option<&str>,
+    control: &JobControl,
+) -> Result<()> {
+    let destination = target.parent().context("拖放目标没有父文件夹")?;
+    let name = target.file_name().context("拖放目标没有文件名")?;
+    ensure_drag_target_absent(target)?;
+    let paths = [path.to_owned()];
+    let selected = super::archive_selection(info, &paths)?;
+    control.with_archive_password(
+        &info.path,
+        password,
+        info.entries
+            .iter()
+            .any(|entry| selected.contains(&entry.index) && entry.is_encrypted == Some(true)),
+        control.integrity() == IntegrityMode::Safe,
+        |password| {
+            extract_drag_with_password(
+                info,
+                &paths,
+                destination,
+                Some(name),
+                password,
+                false,
+                control,
+            )
+        },
+    )
+}
+
+fn ensure_drag_target_absent(target: &Path) -> Result<()> {
+    if checked_metadata(target)?.is_some() {
+        bail!("拖放目标已存在，未覆盖：{}", target.display());
+    }
+    Ok(())
 }
 
 fn extract_drag_with_password(
     info: &ArchiveInfo,
     paths: &[String],
     destination: &Path,
+    target_name: Option<&std::ffi::OsStr>,
     password: Option<&str>,
     overwrite: bool,
     control: &JobControl,
 ) -> Result<()> {
-    let plan = plan_drag_entries(info, paths, control)?;
+    let mut plan = plan_drag_entries(info, paths, control)?;
+    if let Some(name) = target_name {
+        anyhow::ensure!(!plan.is_empty(), "没有可拖出的条目");
+        for item in &mut plan {
+            let mut relative = PathBuf::from(name);
+            relative.extend(item.relative.components().skip(1));
+            item.relative = relative;
+        }
+    }
     let mut open = fs::OpenOptions::new();
     open.read(true);
     #[cfg(windows)]
@@ -691,14 +759,17 @@ fn extract_drag_with_password(
         selected: None,
         overwrite,
     };
-    extract_planned(info, &options, &plan, control, |staged| {
+    let exclusive_target = target_name.map(|name| destination.join(name));
+    extract_planned(info, &options, &plan, control, exclusive_target.as_deref(), |staged| {
         extract_archive_staged(info, staged, &plan, control)
     })?;
     let scopes = paths
         .iter()
         .map(|name| {
             let source = safe_relative_path(name)?;
-            let destination = PathBuf::from(source.file_name().context("拖放路径无效")?);
+            let destination = PathBuf::from(
+                target_name.unwrap_or(source.file_name().context("拖放路径无效")?),
+            );
             Ok((source, destination))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -802,6 +873,15 @@ impl ExtractionTransaction {
                 .with_context(|| format!("无法解析新建文件夹 {}", path.display()))?;
             self.created_directories.insert(collision_key(&path), path);
         }
+        Ok(())
+    }
+
+    fn create_exclusive_directory(&mut self, path: &Path) -> Result<()> {
+        self.directory(path.parent().context("无效的目标文件夹")?)?;
+        fs::create_dir(path).with_context(|| format!("无法创建拖放目标文件夹：{}", path.display()))?;
+        let path = fs::canonicalize(path)
+            .with_context(|| format!("无法解析新建文件夹 {}", path.display()))?;
+        self.created_directories.insert(collision_key(&path), path);
         Ok(())
     }
 

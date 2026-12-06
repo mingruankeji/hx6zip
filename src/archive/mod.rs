@@ -31,8 +31,8 @@ pub use edit::{
     editable_format, export_entries, import_conflicts,
 };
 pub use extract::{
-    drag_conflicts, extract_archive, extract_conflicts, extract_drag_entries, named_destination,
-    smart_destination,
+    drag_conflicts, extract_archive, extract_conflicts, extract_drag_entries,
+    extract_drag_entry_to, named_destination, smart_destination,
 };
 pub use inspect::inspect_archive;
 pub use password::PasswordPrompt;

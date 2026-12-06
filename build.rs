@@ -1,6 +1,18 @@
 fn main() {
     println!("cargo:rerun-if-changed=assets/hx6zip.rc");
     println!("cargo:rerun-if-changed=assets/hx6zip.ico");
+    println!("cargo:rerun-if-changed=src/ui/macos_archive_drag.m");
+
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+        && std::env::var_os("CARGO_FEATURE_GUI").is_some()
+    {
+        cc::Build::new()
+            .file("src/ui/macos_archive_drag.m")
+            .flag("-fobjc-arc")
+            .compile("hx6zip_macos_drag");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=Foundation");
+    }
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var_os("CARGO_FEATURE_GUI").is_some()

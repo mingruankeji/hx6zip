@@ -42,7 +42,12 @@ impl Location {
             Self::Computer => text(language, "此电脑").to_owned(),
             Self::Directory(path) => path.display().to_string(),
             Self::Archive { path, directory } => {
-                format!("{}\\{}", path.display(), directory.replace('/', "\\"))
+                format!(
+                    "{}{}{}",
+                    path.display(),
+                    std::path::MAIN_SEPARATOR,
+                    directory.replace('/', std::path::MAIN_SEPARATOR_STR)
+                )
             }
         }
     }
@@ -269,12 +274,18 @@ pub(super) struct Explorer {
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
     drag_origin: Option<(usize, Point<Pixels>)>,
+    #[cfg(target_os = "macos")]
+    drag_mouse_down: Option<super::macos_archive_drag::MouseDown>,
 }
 
 impl Explorer {
     pub(super) fn prepare_archive_open(&mut self) {
         self.cancel_marquee();
         self.drag_origin = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.drag_mouse_down = None;
+        }
         self.initialized = true;
         self.loading = false;
         self.request += 1;
@@ -297,6 +308,10 @@ impl Explorer {
         let activation_subscription = cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.explorer.drag_origin = None;
+                #[cfg(target_os = "macos")]
+                {
+                    this.explorer.drag_mouse_down = None;
+                }
                 if this.explorer.cancel_marquee() {
                     cx.notify();
                 }
@@ -332,6 +347,8 @@ impl Explorer {
                 activation_subscription,
             ],
             drag_origin: None,
+            #[cfg(target_os = "macos")]
+            drag_mouse_down: None,
         }
     }
 
@@ -809,7 +826,7 @@ impl AppView {
         );
     }
 
-    fn begin_archive_drag(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn begin_archive_drag(&mut self, index: usize, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.in_archive() || self.running.is_some() {
             return;
         }
@@ -849,7 +866,42 @@ impl AppView {
                 },
             );
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            let Some(event) = self.explorer.drag_mouse_down.take() else {
+                self.set_status("无法获取 macOS 拖放事件，请重试。", true, cx);
+                return;
+            };
+            let entries = self
+                .explorer
+                .selected
+                .iter()
+                .filter_map(|index| self.explorer.entries.get(*index))
+                .map(|entry| (entry.name.clone(), entry.directory))
+                .collect::<Vec<_>>();
+            if let Err(error) = hx6zip::archive::archive_selection(&info, &paths) {
+                self.set_status(format!("{error:#}"), true, cx);
+                return;
+            }
+            let concurrency =
+                super::macos_drag_job::concurrency(info.format, &entries);
+            let receiver = match super::macos_archive_drag::begin(_window, &event, &entries, concurrency) {
+                Ok(receiver) => receiver,
+                Err(error) => {
+                    self.set_status(format!("{error:#}"), true, cx);
+                    return;
+                }
+            };
+            self.start_job(
+                "拖到 Finder 文件夹后松开鼠标即可解压；Esc 取消。",
+                super::JobKind::Drag,
+                cx,
+                move |control| {
+                    super::macos_drag_job::run(info, paths, password, control, receiver, concurrency)
+                },
+            );
+        }
+        #[cfg(all(not(windows), not(target_os = "macos")))]
         {
             let _ = (info, paths, password);
             self.set_status(
@@ -1714,7 +1766,7 @@ impl AppView {
                     }
                 });
                 let move_view = marquee_view.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if !phase.capture() {
                         return;
                     }
@@ -1729,7 +1781,7 @@ impl AppView {
                                     this.explorer.last_clicked_row = None;
                                     this.explorer.suppress_marquee_release = true;
                                     this.explorer.drag_origin = None;
-                                    this.begin_archive_drag(index, cx);
+                                    this.begin_archive_drag(index, window, cx);
                                     cx.notify();
                                     cx.stop_propagation();
                                 }
@@ -1760,6 +1812,10 @@ impl AppView {
                     if phase.capture() {
                         if let Ok(suppress) = marquee_view.update(cx, |this, cx| {
                             this.explorer.drag_origin = None;
+                            #[cfg(target_os = "macos")]
+                            {
+                                this.explorer.drag_mouse_down = None;
+                            }
                             this.explorer.update_marquee(event.position);
                             let suppress = this.explorer.finish_marquee();
                             if suppress {
@@ -1845,6 +1901,11 @@ impl AppView {
                                             this.explorer.suppress_marquee_release = false;
                                             this.explorer.drag_origin =
                                                 Some((index, event.position));
+                                            #[cfg(target_os = "macos")]
+                                            {
+                                                this.explorer.drag_mouse_down =
+                                                    super::macos_archive_drag::MouseDown::capture();
+                                            }
                                             this.explorer.focus.focus(window, cx);
                                             cx.stop_propagation();
                                         }
@@ -2338,6 +2399,19 @@ mod tests {
         let root = PathBuf::from("/");
         assert_eq!(Location::Directory(root).parent(), Some(Location::Computer));
         assert_eq!(Location::Computer.parent(), None);
+    }
+
+    #[test]
+    fn archive_location_label_uses_platform_separators() {
+        let archive = PathBuf::from("example.zip");
+        let location = Location::Archive {
+            path: archive.clone(),
+            directory: "one/two".to_owned(),
+        };
+        assert_eq!(
+            location.label(Language::English),
+            archive.join("one").join("two").display().to_string()
+        );
     }
 
     #[gpui_kit::test]

@@ -1,5 +1,9 @@
 #[cfg(windows)]
 mod archive_drag;
+#[cfg(any(target_os = "macos", test))]
+mod macos_drag_job;
+#[cfg(target_os = "macos")]
+mod macos_archive_drag;
 mod explorer;
 pub(crate) mod localization;
 mod overwrite;
@@ -1284,7 +1288,11 @@ impl AppView {
                         } else {
                             self.set_status(
                                 if dropped {
-                                    "拖放已结束；文件由 Windows 复制到目标文件夹，压缩包未改变。"
+                                    if cfg!(target_os = "macos") {
+                                        "拖放解压已完成，压缩包未改变。"
+                                    } else {
+                                        "拖放已结束；文件由 Windows 复制到目标文件夹，压缩包未改变。"
+                                    }
                                 } else {
                                     "拖放已取消，压缩包未改变。"
                                 },
