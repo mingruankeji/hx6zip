@@ -2,7 +2,7 @@
 Type=Application
 Name=Hx6Zip
 Comment=Archive manager for developers
-Exec=AppRun %f
+Exec=hx6zip %f
 Icon=hx6zip
 Terminal=false
 Categories=Utility;Archiving;
