@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api_client_ui;
+#[cfg(target_os = "linux")]
+mod linux_integration;
 #[cfg(target_os = "macos")]
 mod macos_open;
 mod ui;
@@ -12,22 +14,65 @@ use gpui_kit::*;
 const API_TESTER_FLAG: &str = "--api-tester";
 
 fn main() {
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+
+    #[cfg(target_os = "linux")]
+    let args = {
+        use std::os::unix::process::CommandExt;
+
+        let mut args = args;
+        let software_ready = args.first().is_some_and(|arg| arg == "--hx6zip-software-ready");
+        if software_ready {
+            args.remove(0);
+        }
+        let force_software = args.first().is_some_and(|arg| arg == "--software-opengl");
+        if force_software {
+            args.remove(0);
+        }
+        if !software_ready && (force_software || !ui::settings::load_linux_hardware_acceleration()) {
+            // Re-exec before GPU initialization so software mode cannot select Vulkan.
+            let executable = std::env::current_exe().unwrap_or_else(|error| {
+                eprintln!("Hx6Zip: 无法获取程序路径：{error}");
+                std::process::exit(1);
+            });
+            let error = std::process::Command::new(executable)
+                .arg("--hx6zip-software-ready")
+                .args(&args)
+                .env("LIBGL_ALWAYS_SOFTWARE", "1")
+                .env("VK_DRIVER_FILES", "/dev/null")
+                .env("VK_ICD_FILENAMES", "/dev/null")
+                .exec();
+            eprintln!("Hx6Zip: 无法启用软件渲染：{error}");
+            std::process::exit(1);
+        }
+        args
+    };
+
+    #[cfg(target_os = "linux")]
+    match linux_integration::handle_command_line(&args) {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(error) => {
+            eprintln!("Hx6Zip desktop integration failed: {error:#}");
+            std::process::exit(1);
+        }
+    }
+
     #[cfg(all(windows, not(debug_assertions)))]
     install_panic_handler();
 
-    let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|arg| arg == API_TESTER_FLAG) {
+    if args.first().is_some_and(|arg| arg == API_TESTER_FLAG) {
         let language = args
-            .next()
-            .and_then(|arg| arg.into_string().ok())
-            .map(|code| ui::localization::Language::from_code(&code))
+            .get(1)
+            .and_then(|arg| arg.to_str())
+            .map(ui::localization::Language::from_code)
             .unwrap_or_else(ui::settings::load_language);
         api_client_ui::run(language);
         return;
     }
 
     let language = ui::settings::load_language();
-    let initial_action = match initial_action() {
+    let initial_action = match initial_action(&args) {
         Ok(action) => action,
         Err(error) => {
             rfd::MessageDialog::new()
@@ -39,10 +84,7 @@ fn main() {
         }
     };
     #[cfg(windows)]
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "--shell-server")
-    {
+    if args.first().is_some_and(|arg| arg == "--shell-server") {
         return;
     }
     let compact = matches!(
@@ -216,12 +258,9 @@ fn main() {
     });
 }
 
-fn initial_action() -> anyhow::Result<Option<hx6zip::cli::StartupAction>> {
+fn initial_action(args: &[std::ffi::OsString]) -> anyhow::Result<Option<hx6zip::cli::StartupAction>> {
     #[cfg(windows)]
-    match std::env::args_os()
-        .nth(1)
-        .as_deref()
-        .and_then(|arg| arg.to_str())
+    match args.first().and_then(|arg| arg.to_str())
     {
         Some("--shell-server") => {
             hx6zip::shell::run_server()?;
@@ -258,7 +297,6 @@ fn initial_action() -> anyhow::Result<Option<hx6zip::cli::StartupAction>> {
         }
         _ => {}
     }
-    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if args.first().is_some_and(|arg| arg == "--split-file") {
         anyhow::ensure!(args.len() == 2, "分割需要且只能指定一个文件路径");
     }
@@ -276,7 +314,7 @@ fn initial_action() -> anyhow::Result<Option<hx6zip::cli::StartupAction>> {
     {
         anyhow::ensure!(args.len() > 1, "请指定要压缩的文件或文件夹");
     }
-    hx6zip::cli::parse_startup_action(args.into_iter())
+    hx6zip::cli::parse_startup_action(args.iter().cloned())
 }
 
 #[cfg(all(windows, not(debug_assertions)))]

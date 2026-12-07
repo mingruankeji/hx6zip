@@ -3420,6 +3420,7 @@ dependencies = [
  "walkdir",
  "windows 0.61.3",
  "windows-core 0.61.2",
+ "x11rb",
  "zip",
  "zstd",
 ]

@@ -2,7 +2,7 @@
 
 **中文** | [English](#english)
 
-Hx6Zip 是一款面向开发者的跨平台开源桌面压缩软件，支持 Windows、macOS 和 Linux。核心压缩与解压逻辑使用 Rust 实现，界面基于 GPUI Kit；无需安装 7-Zip，也不依赖 7-Zip 动态库或外部 `7z.exe`。现已提供 macOS 通用安装包和 Linux x86_64 AppImage；Linux 尚未在 deepin、银河麒麟等系统上完成实机验证。
+Hx6Zip 是一款面向开发者的跨平台开源桌面压缩软件，支持 Windows、macOS 和 Linux。核心压缩与解压逻辑使用 Rust 实现，界面基于 GPUI Kit；无需安装 7-Zip，也不依赖 7-Zip 动态库或外部 `7z.exe`。现已提供 macOS 通用安装包和 Linux x86_64 AppImage；Linux DEB 已在 Deepin 23.1 上测试，银河麒麟仍需实机验证。
 
 Hx6Zip 为代码仓库和项目目录提供快速归档方式：可排除缓存、前端依赖、版本控制目录及占用中的文件；从压缩包拖出文件时，优先直接解压到目标位置，减少临时文件和重复复制。性能取决于压缩格式、文件特征和硬件，不同场景的表现会有差异。
 
@@ -30,7 +30,7 @@ Drag 23.6 GB from an archive containing 30.6 GB of original files in 1 minute 13
 - [macOS 通用安装包（PKG）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-0.1.3-macos-local.pkg)
 - [Linux x86_64（AppImage）](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-0.1.3-x86_64.AppImage)
 
-macOS 安装包使用临时（ad-hoc）签名且未进行 Apple 公证，首次打开时系统可能显示安全提示。Linux AppImage 尚未在 deepin、银河麒麟等发行版上完成实机验证。
+macOS 安装包使用临时（ad-hoc）签名且未进行 Apple 公证，首次打开时系统可能显示安全提示。Linux AppImage 已在 Deepin 23.1 测试，银河麒麟仍需实机验证。
 
 Windows 安装版可集成资源管理器传统右键菜单；本次发布的 MSI 未签名，Windows 可能提示“未知发布者”。Windows 11 新版右键菜单集成需要签名，本次安装包不包含该集成。便携版不注册系统菜单。
 
@@ -214,6 +214,28 @@ wix extension add WixToolset.UI.wixext/6.0.2
 .\installer\build.ps1
 ```
 
+### Linux（DEB，AMD64）
+
+在 Debian 兼容的 AMD64 环境中，安装 Rust、构建依赖和 `dpkg-dev` 后运行：
+
+```sh
+bash installer/linux/build-deb.sh
+sudo apt install ./dist/linux/hx6zip_0.1.3_amd64.deb
+```
+
+DEB 包含应用入口和 Deepin 文件管理器右键菜单。已在 Deepin 23.1 的 X11 会话中验证安装、界面、右键 ZIP 压缩和解压；如果菜单未出现，可重新打开文件管理器。卸载使用 `sudo apt remove hx6zip`。
+
+Linux 拖出目前仅支持 X11：支持 XDND Direct Save 的文件管理器会直接解压到目标目录；只接收 `text/uri-list` 的文件管理器会使用临时解压文件，再由文件管理器复制到目标位置，临时文件保留至 Hx6Zip 退出。Peony/麒麟尚未进行实机拖出验证；Wayland 暂不支持。
+
+银河麒麟使用 Peony 3.0、Qt ABI 5.15.2 的环境可另外安装实验性插件：
+
+```sh
+sudo apt install ./dist/linux/hx6zip_0.1.3_amd64.deb ./dist/linux/hx6zip-peony_0.1.3_amd64.deb
+sudo apt remove hx6zip-peony hx6zip
+```
+
+插件需使用 Peony 3.0 开发头文件、Qt 开发工具和 `dpkg-dev` 构建：`bash installer/linux/build-deb-peony.sh`。菜单加载和参数传递已进行接口测试，但尚未在银河麒麟实机测试；其他 Peony/Qt 版本不可假定兼容。此次 Debian 11 构建的主程序需要 glibc 2.30 或更高，实际依赖以 DEB 包为准；其他构建环境生成的包可能要求不同。仅支持 AMD64。
+
 ### Linux（AppImage，x86_64）
 
 需要 Linux x86_64 构建环境、Rust 1.93 或更高版本，以及 GPUI Kit 所需的 X11/Wayland、字体和 Vulkan 开发库（包括 `libxkbcommon-x11-dev`）。打包还需要 `linuxdeploy` 和 `appimagetool`，且二者均须在 `PATH` 中。可在较旧的受支持发行版上构建，以提高对较新 glibc 系统的兼容性；glibc 本身及图形驱动不会由 AppImage 捆绑。
@@ -229,7 +251,29 @@ chmod +x dist/linux/Hx6Zip-*-x86_64.AppImage
 ./dist/linux/Hx6Zip-*-x86_64.AppImage
 ```
 
-打包会包含桌面启动器、图标和归档 MIME 类型声明；要从文件管理器“打开方式”启动，仍需桌面环境/AppImage 集成器注册该 AppImage。运行时需要兼容的 X11 或 Wayland 会话、Vulkan/图形驱动、`xdg-desktop-portal` 服务，以及 AppImage 运行所需的 FUSE 2（缺少 FUSE 时可尝试 `--appimage-extract-and-run`）。AppImage 不会自动保证所有发行版、架构或桌面环境兼容；deepin、银河麒麟等系统需按具体版本、glibc 版本、桌面会话和硬件验证。目前仅提供 x86_64 打包脚本，ARM64 尚未支持。
+Linux 默认使用 Mesa 软件 OpenGL 渲染，可能比硬件加速慢。可在“设置 → 图形参数”中启用硬件加速，重启程序后生效。如果启用后窗口透明或空白，可在其他参数之前添加 `--software-opengl` 临时使用软件渲染，再关闭该选项：
+
+```sh
+./dist/linux/Hx6Zip-0.1.3-x86_64.AppImage --software-opengl
+```
+
+软件模式禁用 Vulkan 并使用 Mesa 软件 OpenGL；需要系统提供 Mesa 软件渲染驱动。
+
+AppImage 默认便携，不会自动修改系统。可选择为当前用户安装右键菜单和“打开方式”集成（无需 root；会将 AppImage 复制到 `~/.local/opt/hx6zip/`；不显式设置默认应用）：
+
+```sh
+./dist/linux/Hx6Zip-0.1.3-x86_64.AppImage --install-desktop-integration
+```
+
+集成生成 Deepin 菜单配置、Dolphin 服务菜单及 Nautilus/Caja 的 Scripts 子菜单；Deepin 用户级菜单是否被文件管理器加载取决于其版本，建议使用上述 DEB。该命令还会注册“打开方式”；系统可能据此重新选择默认应用。菜单根据系统区域设置显示简体中文或英语；更改系统语言后重新运行安装命令可刷新菜单标签。
+
+卸载菜单注册和安装的 AppImage：
+
+```sh
+~/.local/opt/hx6zip/Hx6Zip.AppImage --uninstall-desktop-integration
+```
+
+AppImage 不包含 Peony 插件。运行时需要兼容的 X11 或 Wayland 会话、Vulkan/图形驱动、`xdg-desktop-portal` 服务，以及 AppImage 运行所需的 FUSE 2（缺少 FUSE 时可尝试 `--appimage-extract-and-run`）。AppImage 不保证所有发行版、架构或桌面环境兼容；银河麒麟需按具体版本和硬件验证。目前仅提供 x86_64 打包脚本，ARM64 尚未支持。
 
 ### macOS（已完成开发）
 
@@ -304,7 +348,7 @@ cargo test --release --bin hx6zip compare_zip_promise_concurrency -- --ignored -
 
 ## English
 
-Hx6Zip is an open-source, cross-platform desktop archive manager for developers, supporting Windows, macOS, and Linux. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. Universal macOS and x86_64 Linux AppImage installers are available; Linux has not yet been tested on deepin, Kylin, or other desktop distributions. See the [workflow demos](#demos).
+Hx6Zip is an open-source, cross-platform desktop archive manager for developers, supporting Windows, macOS, and Linux. Its core archive logic is written in Rust, and its UI uses GPUI Kit. It does not require 7-Zip to be installed and does not rely on 7-Zip DLLs or an external `7z.exe`. Universal macOS and x86_64 Linux AppImage installers are available; the Linux DEB has been tested on Deepin 23.1, but not on Kylin. See the [workflow demos](#demos).
 
 Hx6Zip is designed for everyday project archives: optionally skip caches, frontend dependencies, version-control directories, and files locked by other processes. When dragging entries out of an archive, Hx6Zip can extract them directly to the target, reducing temporary-file and copy overhead. Actual performance varies with archive format, data, and hardware.
 
@@ -317,7 +361,7 @@ Get the Windows x64 builds from [GitHub Releases](https://github.com/mingruankej
 - [Universal macOS installer (PKG)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-0.1.3-macos-local.pkg)
 - [Linux x86_64 (AppImage)](https://github.com/mingruankeji/hx6zip/releases/download/v0.1.3/Hx6Zip-0.1.3-x86_64.AppImage)
 
-The macOS installer uses an ad-hoc signature and is not notarized by Apple, so macOS may display a security warning on first launch. The Linux AppImage has not yet been tested on deepin, Kylin, or other distributions.
+The macOS installer uses an ad-hoc signature and is not notarized by Apple, so macOS may display a security warning on first launch. The Linux AppImage has been tested on Deepin 23.1, but not on Kylin.
 
 The Windows installer integrates with the traditional Explorer context menu. This release's MSI is unsigned, so Windows may display an unknown-publisher warning. Windows 11's modern context-menu integration requires signing and is not included. The portable version does not register system context menus.
 
@@ -437,6 +481,28 @@ wix extension add WixToolset.UI.wixext/6.0.2
 .\installer\build.ps1
 ```
 
+### Linux (DEB, AMD64)
+
+On an AMD64 Debian-compatible build system with Rust, the build dependencies and `dpkg-dev` installed:
+
+```sh
+bash installer/linux/build-deb.sh
+sudo apt install ./dist/linux/hx6zip_0.1.3_amd64.deb
+```
+
+The package provides an application entry and Deepin file-manager actions. Installation, the GUI, and ZIP creation and extraction from the context menu have been tested on Deepin 23.1 with X11. Reopen the file manager if the menu does not appear. Remove the package with `sudo apt remove hx6zip`.
+
+Linux drag-out currently supports X11 only. File managers supporting XDND Direct Save receive direct extraction; managers accepting only `text/uri-list` receive temporary extracted files to copy to the destination. Temporary files are retained until Hx6Zip exits. Peony/Kylin drag-out has not been tested on-device; Wayland is not yet supported.
+
+For Kylin systems using Peony 3.0 and Qt ABI 5.15.2, an experimental plugin can be installed separately:
+
+```sh
+sudo apt install ./dist/linux/hx6zip_0.1.3_amd64.deb ./dist/linux/hx6zip-peony_0.1.3_amd64.deb
+sudo apt remove hx6zip-peony hx6zip
+```
+
+Build the plugin with Peony 3.0 development headers, Qt development tools and `dpkg-dev`: `bash installer/linux/build-deb-peony.sh`. Plugin loading and argument handling have been tested at the interface level, but not on a Kylin installation; other Peony/Qt versions are not assumed compatible. The main binary built on Debian 11 requires glibc 2.30 or later; see the DEB dependencies for exact requirements, which may differ for other builds. AMD64 only.
+
 ### Linux (AppImage, x86_64)
 
 Build on Linux x86_64 with Rust 1.93 or later and the X11/Wayland, font, and Vulkan development libraries required by GPUI Kit (including `libxkbcommon-x11-dev`). Packaging also requires `linuxdeploy` and `appimagetool` on `PATH`. Building on an older supported distribution can improve compatibility with newer glibc systems; glibc and graphics drivers are not bundled in the AppImage.
@@ -452,7 +518,29 @@ chmod +x dist/linux/Hx6Zip-*-x86_64.AppImage
 ./dist/linux/Hx6Zip-*-x86_64.AppImage
 ```
 
-The package includes a desktop launcher, icon, and archive MIME declarations. Opening archives from a file manager requires the desktop environment or an AppImage integration tool to register the AppImage. Runtime requires a compatible X11 or Wayland session, Vulkan/graphics drivers, the `xdg-desktop-portal` service for system file and message dialogs, and FUSE 2 for AppImage execution (or use `--appimage-extract-and-run` when FUSE is unavailable). AppImage does not guarantee compatibility with every distribution, architecture, or desktop environment; deepin, Kylin, and other distributions need testing against their specific release, glibc, desktop session, and hardware. The current packaging script supports x86_64 only; ARM64 is not yet supported.
+On Linux, Mesa software OpenGL rendering is used by default and may be slower than hardware acceleration. Enable hardware acceleration under Settings → Graphics and restart to apply it. If the window becomes transparent or blank, put `--software-opengl` before other arguments to temporarily use software rendering and turn the setting off:
+
+```sh
+./dist/linux/Hx6Zip-0.1.3-x86_64.AppImage --software-opengl
+```
+
+Software mode disables Vulkan and requires a Mesa software OpenGL driver.
+
+The AppImage is portable by default and does not modify the system. Optionally install per-user context-menu and “Open With” integration (no root required; this copies the AppImage to `~/.local/opt/hx6zip/` and does not explicitly set a default application):
+
+```sh
+./dist/linux/Hx6Zip-0.1.3-x86_64.AppImage --install-desktop-integration
+```
+
+This creates Deepin menu configuration, Dolphin service menus, and Nautilus/Caja Scripts submenus. Whether the per-user Deepin menus are loaded depends on the file-manager version; use the DEB above for Deepin. The command also registers an “Open With” option, which may cause the system to select a different default. Menu labels use Simplified Chinese or English according to the system locale; rerun the install command after changing the system language to refresh them.
+
+Remove the menu registrations and installed AppImage with:
+
+```sh
+~/.local/opt/hx6zip/Hx6Zip.AppImage --uninstall-desktop-integration
+```
+
+The AppImage does not include the Peony plugin. Runtime requires a compatible X11 or Wayland session, Vulkan/graphics drivers, the `xdg-desktop-portal` service for system dialogs, and FUSE 2 for AppImage execution (or use `--appimage-extract-and-run` when FUSE is unavailable). Compatibility is not guaranteed for every distribution, architecture, or desktop environment; Kylin requires testing on the target version and hardware. The current packaging script supports x86_64 only; ARM64 is not yet supported.
 
 ### macOS (development complete)
 

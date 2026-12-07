@@ -101,6 +101,10 @@ windows = { version = "0.61.3", features = [
 [target.'cfg(target_os = "macos")'.dependencies]
 raw-window-handle = { version = "0.6", features = ["std"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = { version = "0.6", features = ["std"] }
+x11rb = "0.13"
+
 [[bin]]
 name = "hx6zip"
 path = "src/main.rs"

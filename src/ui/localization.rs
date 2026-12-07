@@ -388,6 +388,9 @@ pub(crate) fn owned_text(language: Language, chinese: String) -> String {
         }
         message if message.starts_with("已直接解压到：") => {
             let path = message.strip_prefix("已直接解压到：").unwrap_or_default();
+            if let Some(path) = path.strip_suffix("；压缩包未改变。") {
+                return format!("Extracted directly to {path}; the archive was not changed.");
+            }
             format!(
                 "Extracted directly to {path}; Windows did not copy the files again and the archive was not changed."
             )
@@ -583,6 +586,14 @@ fn english_translation(chinese: &str) -> Option<&'static str> {
         "浏览与解压" => "Browse and extract",
         "创建压缩包" => "Create archive",
         "设置" => "Settings",
+        "图形参数" => "Graphics",
+        "启用 Linux 硬件加速" => "Enable hardware acceleration on Linux",
+        "默认使用软件渲染；更改后需重启程序。若开启后窗口空白，请使用 --software-opengl 启动并关闭此选项。" => {
+            "Software rendering is the default. Restart to apply changes. If the window is blank after enabling acceleration, start with --software-opengl and disable this option."
+        }
+        "图形设置已保存，重启程序后生效。" => {
+            "Graphics settings saved. Restart the application to apply them."
+        }
         "文件" => "File",
         "操作" => "Actions",
         "工具" => "Tools",
@@ -1295,9 +1306,15 @@ fn english_translation(chinese: &str) -> Option<&'static str> {
         "拖到 Finder 文件夹后松开鼠标即可解压；Esc 取消。" => {
             "Drag to a Finder folder and release to extract; press Esc to cancel."
         }
+        "拖到文件夹后松开鼠标即可解压；Esc 取消。" => {
+            "Drag to a folder and release to extract; press Esc to cancel."
+        }
         "无法获取 macOS 拖放事件，请重试。" => "Unable to start the macOS drag; try again.",
         "拖放解压已完成，压缩包未改变。" => {
             "Drag-out extraction completed; the archive was not changed."
+        }
+        "拖出已完成；目标文件管理器已接收所选文件。" => {
+            "The selected files were handed off to the file manager."
         }
         "当前平台暂不支持向外部文件夹拖放，请使用解压所选。" => {
             "Dragging to external folders is not supported on this platform. Use Extract selected instead."

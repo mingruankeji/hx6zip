@@ -901,7 +901,51 @@ impl AppView {
                 },
             );
         }
-        #[cfg(all(not(windows), not(target_os = "macos")))]
+        #[cfg(target_os = "linux")]
+        {
+            let source = match super::linux_archive_drag::source_window(_window) {
+                Ok(source) => source,
+                Err(error) => {
+                    self.set_status(format!("{error:#}"), true, cx);
+                    return;
+                }
+            };
+            let dialog = self.overwrite_dialog.clone();
+            self.start_job(
+                text(self.language, "拖到文件夹后松开鼠标即可解压；Esc 取消。"),
+                super::JobKind::Drag,
+                cx,
+                move |control| {
+                    let outcome = super::linux_archive_drag::drag_archive(
+                        source, info, paths, password, control, dialog,
+                    )?;
+                    Ok(match outcome {
+                        super::linux_archive_drag::DragOutcome::Cancelled => {
+                            super::JobOutput::Dragged {
+                                dropped: false,
+                                entries: None,
+                                destination: None,
+                            }
+                        }
+                        super::linux_archive_drag::DragOutcome::Direct(destination) => {
+                            super::JobOutput::Dragged {
+                                dropped: true,
+                                entries: None,
+                                destination: Some(destination),
+                            }
+                        }
+                        super::linux_archive_drag::DragOutcome::UriList(entries) => {
+                            super::JobOutput::Dragged {
+                                dropped: true,
+                                entries: Some(entries),
+                                destination: None,
+                            }
+                        }
+                    })
+                },
+            );
+        }
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         {
             let _ = (info, paths, password);
             self.set_status(

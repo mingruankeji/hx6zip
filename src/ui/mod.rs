@@ -1,5 +1,7 @@
 #[cfg(windows)]
 mod archive_drag;
+#[cfg(target_os = "linux")]
+mod linux_archive_drag;
 #[cfg(any(target_os = "macos", test))]
 mod macos_drag_job;
 #[cfg(target_os = "macos")]
@@ -85,7 +87,7 @@ enum JobOutput {
         entries: Option<hx6zip::archive::ExportedEntries>,
         open: bool,
     },
-    #[cfg(any(windows, target_os = "macos", test))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
     Dragged {
         entries: Option<hx6zip::archive::ExportedEntries>,
         dropped: bool,
@@ -176,6 +178,7 @@ pub struct AppView {
     completion_countdown_seconds: u64,
     language: Language,
     source_filters: SourceFilters,
+    linux_hardware_acceleration: bool,
     settings_path: Option<PathBuf>,
     status: String,
     status_is_error: bool,
@@ -282,6 +285,7 @@ impl AppView {
             integrity_mode: stored_settings.integrity_mode,
             completion_countdown_seconds: stored_settings.completion_countdown_seconds,
             source_filters: stored_settings.source_filters,
+            linux_hardware_acceleration: stored_settings.linux_hardware_acceleration,
             settings_path,
             status: text(language, "双击浏览文件，右键选择压缩或解压操作。").to_owned(),
             status_is_error: false,
@@ -316,6 +320,7 @@ impl AppView {
             integrity_mode: self.integrity_mode,
             completion_countdown_seconds: self.completion_countdown_seconds,
             source_filters: self.source_filters,
+            linux_hardware_acceleration: self.linux_hardware_acceleration,
         };
         match settings::save(self.settings_path.as_deref(), settings) {
             Ok(()) => {
@@ -1345,7 +1350,7 @@ impl AppView {
                         | JobOutput::SeparatelyCreated(_)
                         | JobOutput::Extracted { .. })
                 );
-                #[cfg(any(windows, target_os = "macos", test))]
+                #[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
                 let completed = completed
                     || matches!(&result, Ok(JobOutput::Dragged { dropped: true, .. }));
                 let cancelled = result.as_ref().err().is_some_and(|error| {
@@ -1375,27 +1380,34 @@ impl AppView {
                         self.show_archive_with_tree(info, tree, false, cx);
                         self.set_status("压缩包修改完成。", false, cx);
                     }
-                    #[cfg(any(windows, target_os = "macos", test))]
+                    #[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
                     Ok(JobOutput::Dragged {
                         entries,
                         dropped,
                         destination,
                     }) => {
+                        let retained_entries = entries.is_some();
                         if let Some(entries) = entries {
                             self.exported_entries.push(entries);
                         }
                         if let Some(destination) = destination {
-                            self.set_status(
+                            let message = if cfg!(target_os = "linux") {
+                                format!("已直接解压到：{}；压缩包未改变。", destination.display())
+                            } else {
                                 format!(
                                     "已直接解压到：{}；未交给 Windows 再次复制，压缩包未改变。",
                                     destination.display()
-                                ),
-                                false,
-                                cx,
-                            );
+                                )
+                            };
+                            self.set_status(message, false, cx);
                         } else {
                             self.set_status(
-                                if dropped {
+                                if dropped && cfg!(target_os = "linux") && retained_entries {
+                                    text(
+                                        self.language,
+                                        "拖出已完成；目标文件管理器已接收所选文件。",
+                                    )
+                                } else if dropped {
                                     if cfg!(target_os = "macos") {
                                         "拖放解压已完成，压缩包未改变。"
                                     } else {
@@ -1673,6 +1685,7 @@ impl AppView {
             integrity_mode: mode,
             completion_countdown_seconds: self.completion_countdown_seconds,
             source_filters: self.source_filters,
+            linux_hardware_acceleration: self.linux_hardware_acceleration,
         };
         match settings::save(self.settings_path.as_deref(), settings) {
             Ok(()) => {
@@ -1700,6 +1713,7 @@ impl AppView {
             integrity_mode: self.integrity_mode,
             completion_countdown_seconds: self.completion_countdown_seconds,
             source_filters,
+            linux_hardware_acceleration: self.linux_hardware_acceleration,
         };
         match settings::save(self.settings_path.as_deref(), settings) {
             Ok(()) => {
@@ -1741,6 +1755,7 @@ impl AppView {
             integrity_mode: self.integrity_mode,
             completion_countdown_seconds: seconds,
             source_filters: self.source_filters,
+            linux_hardware_acceleration: self.linux_hardware_acceleration,
         };
         match settings::save(self.settings_path.as_deref(), settings) {
             Ok(()) => {
@@ -1758,6 +1773,30 @@ impl AppView {
         let mut filters = self.source_filters;
         filters.ignore_frontend_dependencies = ignored;
         self.set_source_filters(filters, cx);
+    }
+
+    fn set_linux_hardware_acceleration(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.running.is_some() {
+            self.set_status("请等待当前任务完成后再更改设置。", true, cx);
+            return;
+        }
+        if enabled == self.linux_hardware_acceleration {
+            return;
+        }
+        let settings = settings::Settings {
+            language: self.language,
+            integrity_mode: self.integrity_mode,
+            completion_countdown_seconds: self.completion_countdown_seconds,
+            source_filters: self.source_filters,
+            linux_hardware_acceleration: enabled,
+        };
+        match settings::save(self.settings_path.as_deref(), settings) {
+            Ok(()) => {
+                self.linux_hardware_acceleration = enabled;
+                self.set_status("图形设置已保存，重启程序后生效。", false, cx);
+            }
+            Err(error) => self.set_status(format!("{error:#}"), true, cx),
+        }
     }
 
     fn set_ignore_locked_files(&mut self, ignored: bool, cx: &mut Context<Self>) {
@@ -2546,6 +2585,9 @@ mod tests {
             app.set_ignore_frontend_dependencies(true, cx);
             app.set_ignore_version_control_dirs(true, cx);
             app.set_ignore_locked_files(true, cx);
+            app.set_linux_hardware_acceleration(true, cx);
+            assert!(app.linux_hardware_acceleration);
+            assert!(!app.status_is_error);
         });
         assert_eq!(
             settings::load(Some(&path)),
@@ -2559,6 +2601,7 @@ mod tests {
                     ignore_version_control_dirs: true,
                     ignore_locked_files: true,
                 },
+                linux_hardware_acceleration: true,
             }
         );
         cx.update(|window, cx| window.draw(cx).clear(cx));

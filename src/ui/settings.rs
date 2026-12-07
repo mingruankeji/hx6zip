@@ -28,6 +28,7 @@ struct StoredSettings {
     ignore_frontend_dependencies: bool,
     ignore_version_control_dirs: bool,
     ignore_locked_files: bool,
+    linux_hardware_acceleration: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,6 +37,7 @@ pub(super) struct Settings {
     pub(super) integrity_mode: IntegrityMode,
     pub(super) completion_countdown_seconds: u64,
     pub(super) source_filters: SourceFilters,
+    pub(crate) linux_hardware_acceleration: bool,
 }
 
 impl Default for Settings {
@@ -45,6 +47,7 @@ impl Default for Settings {
             integrity_mode: IntegrityMode::Normal,
             completion_countdown_seconds: 5,
             source_filters: SourceFilters::default(),
+            linux_hardware_acceleration: false,
         }
     }
 }
@@ -55,6 +58,11 @@ pub(super) fn settings_path() -> Option<PathBuf> {
 
 pub(crate) fn load_language() -> Language {
     load(settings_path().as_deref()).language
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn load_linux_hardware_acceleration() -> bool {
+    load(settings_path().as_deref()).linux_hardware_acceleration
 }
 
 /// Missing or unreadable settings fall back to the existing defaults.
@@ -76,6 +84,7 @@ pub(super) fn load(path: Option<&Path>) -> Settings {
             ignore_version_control_dirs: stored.ignore_version_control_dirs,
             ignore_locked_files: stored.ignore_locked_files,
         },
+        linux_hardware_acceleration: stored.linux_hardware_acceleration,
     }
 }
 
@@ -92,6 +101,7 @@ pub(super) fn save(path: Option<&Path>, settings: Settings) -> Result<()> {
         ignore_frontend_dependencies: settings.source_filters.ignore_frontend_dependencies,
         ignore_version_control_dirs: settings.source_filters.ignore_version_control_dirs,
         ignore_locked_files: settings.source_filters.ignore_locked_files,
+        linux_hardware_acceleration: settings.linux_hardware_acceleration,
     };
     let parent = path.parent().context("设置文件路径无效")?;
     fs::create_dir_all(parent).context("无法创建设置文件夹")?;
@@ -125,6 +135,7 @@ mod tests {
                 ignore_version_control_dirs: true,
                 ignore_locked_files: true,
             },
+            linux_hardware_acceleration: true,
         };
         save(Some(&path), settings).unwrap();
         assert_eq!(load(Some(&path)), settings);
@@ -146,6 +157,7 @@ mod tests {
                 integrity_mode: IntegrityMode::Safe,
                 completion_countdown_seconds: 5,
                 source_filters: SourceFilters::default(),
+                linux_hardware_acceleration: false,
             }
         );
     }

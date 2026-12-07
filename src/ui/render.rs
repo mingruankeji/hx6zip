@@ -1613,7 +1613,36 @@ impl AppView {
                                         text(self.language, "两种模式都无法防止断电、系统崩溃或强制结束进程造成的问题；重要数据请保留多份备份。"),
                                     ),
                             ),
-                    ),
+                    )
+                    .when(cfg!(target_os = "linux"), |settings| {
+                        settings.child(
+                            div()
+                                .rounded(px(12.0))
+                                .border_1()
+                                .border_color(palette.border)
+                                .bg(palette.surface)
+                                .p(px(18.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(12.0))
+                                .child(section_title("5", text(self.language, "图形参数"), palette))
+                                .child(
+                                    Checkbox::new("linux-hardware-acceleration")
+                                        .label(text(self.language, "启用 Linux 硬件加速"))
+                                        .checked(self.linux_hardware_acceleration)
+                                        .disabled(busy)
+                                        .on_click(cx.listener(|this, checked, _, cx| {
+                                            this.set_linux_hardware_acceleration(*checked, cx);
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(palette.muted)
+                                        .child(text(self.language, "默认使用软件渲染；更改后需重启程序。若开启后窗口空白，请使用 --software-opengl 启动并关闭此选项。")),
+                                ),
+                        )
+                    }),
             )
             .into_any_element()
     }
